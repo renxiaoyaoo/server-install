@@ -1,54 +1,28 @@
-# Across the Great Wall we can reach every corner of the world
+# Install
 
-## 1. install the infras
+## 1. Install the private certificate
 
-```bash
-# docker
-bash <(wget -qO- https://raw.githubusercontent.com/renxiaoyaoo/server-install/dev/base/docker-install.sh)
-# nginx
-bash <(wget -qO- https://raw.githubusercontent.com/renxiaoyaoo/server-install/dev/base/nginx-install.sh)
-# warp
-bash <(wget -qO- https://raw.githubusercontent.com/renxiaoyaoo/server-install/dev/base/warp-cli-install.sh)
-# sysctl
-bash <(wget -qO- https://raw.githubusercontent.com/renxiaoyaoo/server-install/dev/base/sysctl-setup.sh)
-# bbr
-bash <(curl -Lso- https://git.io/kernel.sh)
-```
+Open the private dotfiles repository in an authenticated browser, copy
+`generate-cert.sh`, and run it on the new server. The server itself does not
+receive private-repository access.
 
-## 2. get cert
-
-use Cloudflare DNS or acme.sh, cert should be placed at:
-
-```
-~/cert/<your-domain>/<your-domain>.pem
-~/cert/<your-domain>/<your-domain>.key
-```
-
-> [my cert](https://github.com/renxiaoyaoo/dotfiles/tree/dev/generate-cert.sh)
-
-
-## 3. generate `.env`
+## 2. Bootstrap the public stack
 
 ```bash
-bash <(wget -qO- https://raw.githubusercontent.com/renxiaoyaoo/server-install/dev/generate-env.sh)
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/renxiaoyaoo/server-install/dev/bootstrap.sh)"
 ```
 
-edit `.env` and fill in the fields marked with `⚠️`, then load:
+The command installs missing Docker/WARP dependencies, generates a private
+`.env`, deploys the proxy containers, enables the firewall, verifies expected
+listeners, and removes its temporary Git checkout.
+
+## 3. Optional features
+
+Edit `~/proxy-stack/.env` to enable Cloudflare Tunnel or the dedicated SOCKS
+egress. Re-run the same bootstrap command; existing credentials are reused.
+
+Manual verification:
 
 ```bash
-set -a && . ./.env && set +a
-```
-
-## 4. run the magic scripts
-
-use docker compose:
-
-```bash
-bash <(wget -qO- https://raw.githubusercontent.com/renxiaoyaoo/server-install/dev/docker-compose/install-with-docker-compose.sh)
-```
-
-clear containers:
-
-```bash
-docker compose down
+~/proxy-stack/verify.sh
 ```

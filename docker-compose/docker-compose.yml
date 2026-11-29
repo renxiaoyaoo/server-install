@@ -3,18 +3,23 @@ services:
     # referrer: https://github.com/XTLS/Xray-core
     # referrer: https://xtls.github.io/en/config/inbounds/vless.html
     # referrer: https://xtls.github.io/en/config/transport.html
-    image: ghcr.io/xtls/xray-core:latest
+    image: ${XRAY_IMAGE:-ghcr.io/xtls/xray-core@sha256:592ec4d11f656db95598d01e76dbcc6e002d67360b96a5436500a938230f52c7}
     container_name: xray
     network_mode: host
     restart: unless-stopped
     volumes:
       - ${XRAY_CONFIG_PATH}:${XRAY_CONFIG_PATH}:ro
     command: run -config ${XRAY_CONFIG_PATH}/config.json
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/xray", "run", "-test", "-config", "/etc/xray/config.json"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
 
   hysteria2:
     # referrer: https://github.com/apernet/hysteria
     # referrer: https://v2.hysteria.network/docs/getting-started/Server/
-    image: tobyxdd/hysteria:latest
+    image: ${HYSTERIA_IMAGE:-tobyxdd/hysteria@sha256:f66cda11f8e72e70bbf6f623d51ac6a09be878933850e0425c0253d7d756015e}
     container_name: hysteria2
     network_mode: host
     restart: unless-stopped
@@ -22,12 +27,17 @@ services:
       - ${CERT_DIR}:${CERT_DIR}:ro
       - ${HYSTERIA2_CONFIG_PATH}:${HYSTERIA2_CONFIG_PATH}:ro
     command: server -c ${HYSTERIA2_CONFIG_PATH}/config.yaml
+    healthcheck:
+      test: ["CMD", "hysteria", "version"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
 
   gost-warp:
     # referrer: https://github.com/haoel/haoel.github.io#34-%E7%94%A8-gost-%E8%AE%BE%E7%BD%AE-https-%E6%9C%8D%E5%8A%A1
     # referrer: https://gost.run/
     # referrer: https://github.com/haoel/haoel.github.io/issues/83
-    image: gogost/gost:latest
+    image: ${GOST_IMAGE:-gogost/gost@sha256:8c55dbfc307334fb0d715e10d8cadc7cda342430b416604914dbcf0f72cf4803}
     container_name: gost-warp
     network_mode: host
     restart: unless-stopped
@@ -36,14 +46,24 @@ services:
     command: >
       -L "mwss://${GOST_WARP_USERNAME}:${GOST_WARP_PASSWORD}@:${GOST_WARP_PORT}?path=${GOST_WARP_WS_PATH}&certFile=${CERT_FILE}&keyFile=${KEY_FILE}"
       -F "socks://localhost:40000"
+    healthcheck:
+      test: ["CMD", "/bin/gost", "-V"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
 
   trojan-go:
     # referrer: https://hub.docker.com/r/teddysun/trojan
     # referrer: https://github.com/Jrohy/trojan
-    image: teddysun/trojan-go:latest
+    image: ${TROJAN_GO_IMAGE:-teddysun/trojan-go@sha256:a22c0c7067b85f99c4043ea5d4ce0276eba31db7bf6c005f724c86844fc9d6fa}
     container_name: trojan-go
     network_mode: host
     restart: unless-stopped
     volumes:
       - ${CERT_DIR}:${CERT_DIR}:ro
       - ${TROJAN_GO_CONFIG_PATH}:${TROJAN_GO_CONFIG_PATH}:ro
+    healthcheck:
+      test: ["CMD", "/usr/bin/trojan-go", "-version"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
