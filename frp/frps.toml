@@ -1,5 +1,0 @@
-bindPort = 7000
-
-webServer.port = 7500
-webServer.user = "admin"
-webServer.password = "ZezMjhos"
