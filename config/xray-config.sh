@@ -76,3 +76,8 @@ with open(sys.argv[1], "w") as f:
     f.write("\n")
 PY
 sudo install -m 600 "$tmp" "$XRAY_CONFIG_PATH/config.json"
+# The pinned Xray image runs as uid/gid 65532. Keep the private key hidden from
+# ordinary host users while allowing the read-only bind mount to be consumed.
+sudo chown 0:65532 "$XRAY_CONFIG_PATH" "$XRAY_CONFIG_PATH/config.json"
+sudo chmod 750 "$XRAY_CONFIG_PATH"
+sudo chmod 640 "$XRAY_CONFIG_PATH/config.json"
