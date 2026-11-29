@@ -1,8 +1,9 @@
 #!/bin/bash
+set -euo pipefail
 
-sudo mkdir -p $HYSTERIA2_CONFIG_PATH
+sudo mkdir -p "$HYSTERIA2_CONFIG_PATH"
 
-cat <<EOF2 | sudo tee $HYSTERIA2_CONFIG_PATH/config.yaml
+cat <<EOF2 | sudo tee "$HYSTERIA2_CONFIG_PATH/config.yaml" >/dev/null
 listen: :$HYSTERIA2_PORT
 
 tls:

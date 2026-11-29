@@ -1,0 +1,12 @@
+services:
+  cloudflared:
+    image: ${CLOUDFLARED_IMAGE:-cloudflare/cloudflared@sha256:6b599ca3e974349ead3286d178da61d291961182ec3fe9c505e1dd02c8ac31b0}
+    container_name: cloudflared
+    command: tunnel --no-autoupdate --metrics 127.0.0.1:20241 run --token ${CLOUDFLARED_TOKEN:?set CLOUDFLARED_TOKEN in .env}
+    network_mode: host
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "cloudflared", "tunnel", "--metrics", "127.0.0.1:20241", "ready"]
+      interval: 30s
+      timeout: 10s
+      retries: 3

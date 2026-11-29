@@ -1,8 +1,17 @@
 #!/bin/bash
-# referrer: https://docs.docker.com/engine/install/ubuntu/#install-using-the-repository
+set -euo pipefail
+# https://docs.docker.com/engine/install/ubuntu/#install-using-the-repository
 
-# maybe this simple command can do.
-sudo curl -fsSL https://get.docker.com | bash -s docker
-
-sudo usermod -aG docker $USER
-newgrp docker
+sudo apt-get update
+sudo apt-get install -y ca-certificates curl
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+. /etc/os-release
+arch="$(dpkg --print-architecture)"
+echo "deb [arch=$arch signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $VERSION_CODENAME stable" | sudo tee /etc/apt/sources.list.d/docker.list >/dev/null
+sudo apt-get update
+sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+sudo usermod -aG docker "$USER"
+sudo systemctl enable --now docker
+echo 'Docker installed. Log in again if the current shell cannot access Docker.'

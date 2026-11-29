@@ -1,0 +1,19 @@
+name: smoke
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  shell-and-compose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Check shell syntax
+        run: bash -n bootstrap.sh generate-env.sh verify.sh base/*.sh config/*.sh docker-compose/*.sh
+      - name: Validate Compose templates
+        run: |
+          docker compose -f docker-compose/docker-compose.yml config --no-interpolate >/dev/null
+          docker compose -f cloudflared/docker-compose.yml config --no-interpolate >/dev/null
+      - name: Check whitespace
+        run: git diff --check HEAD^ HEAD || git diff --check

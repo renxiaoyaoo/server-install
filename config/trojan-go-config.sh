@@ -1,14 +1,17 @@
 #!/bin/bash
+set -euo pipefail
 
-sudo mkdir -p $TROJAN_GO_CONFIG_PATH
+: "${TROJAN_GO_FALLBACK_PORT:=8080}"
 
-cat <<EOF2 | sudo tee $TROJAN_GO_CONFIG_PATH/config.json
+sudo mkdir -p "$TROJAN_GO_CONFIG_PATH"
+
+cat <<EOF2 | sudo tee "$TROJAN_GO_CONFIG_PATH/config.json" >/dev/null
 {
     "run_type": "server",
     "local_addr": "0.0.0.0",
     "local_port": $TROJAN_GO_PORT,
     "remote_addr": "127.0.0.1",
-    "remote_port": 80,
+    "remote_port": $TROJAN_GO_FALLBACK_PORT,
     "password": [
         "$TROJAN_GO_PASSWORD"
     ],
