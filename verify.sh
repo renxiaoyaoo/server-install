@@ -27,7 +27,7 @@ for name in xray hysteria2 gost-warp trojan-go; do
     [[ "$health" == healthy ]] || { echo "ERROR: $name health did not become healthy"; exit 1; }
 done
 
-warp-cli status | grep -q 'Connected'
+timeout 15 warp-cli status | grep -q 'Connected'
 ss -lnt | grep -q ":${VLESS_REALITY_PORT} "
 ss -lnu | grep -q ":${HYSTERIA2_PORT} "
 ss -lnt | grep -q ":${TROJAN_GO_PORT} "
@@ -35,7 +35,7 @@ ss -lnt | grep -q ":${GOST_WARP_PORT} "
 
 if [[ "${CLOUDFLARED_ENABLED:-false}" == true ]]; then
     [[ "$(docker inspect --format '{{.State.Status}}' cloudflared)" == running ]]
-    docker exec cloudflared cloudflared tunnel --metrics 127.0.0.1:20241 ready
+    timeout 15 docker exec cloudflared cloudflared tunnel --metrics 127.0.0.1:20241 ready
 fi
 
 echo 'OK: containers, WARP and expected listeners are present'
