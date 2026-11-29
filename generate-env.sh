@@ -54,13 +54,6 @@ GOST_WARP_PASSWORD="$(openssl rand -hex 24)"
 GOST_WARP_PORT='2096'
 GOST_WARP_WS_PATH="/$(openssl rand -hex 12)"
 
-# Explicit versions avoid latest drift while keeping the runtime readable.
-XRAY_IMAGE='ghcr.io/xtls/xray-core:26.3.27'
-HYSTERIA_IMAGE='tobyxdd/hysteria:v2.8.1'
-GOST_IMAGE='gogost/gost:3.0.0'
-TROJAN_GO_IMAGE='teddysun/trojan-go:0.10.6'
-CLOUDFLARED_IMAGE='cloudflare/cloudflared:2026.3.0'
-
 # ══════════════════════════════════════════════════════════════════
 
 generate_uuid() {
@@ -87,7 +80,7 @@ generate_short_id() {
 generate_reality_keys() {
     if command -v docker >/dev/null 2>&1; then
         local output
-        output=$(docker run --rm "$XRAY_IMAGE" x25519 2>&1 || true)
+        output=$(docker run --rm ghcr.io/xtls/xray-core:latest x25519 2>&1 || true)
         REALITY_PRIVATE_KEY=$(printf '%s\n' "$output" | awk '/PrivateKey:/ {print $2}')
         REALITY_PUBLIC_KEY=$(printf '%s\n' "$output" | awk '/Password \(PublicKey\):/ {print $3}')
         if [[ -n "$REALITY_PRIVATE_KEY" ]]; then
@@ -178,12 +171,6 @@ ISP_SOCKS_PASSWORD=$ISP_SOCKS_PASSWORD
 CLOUDFLARED_ENABLED=$CLOUDFLARED_ENABLED
 CLOUDFLARED_TOKEN=$CLOUDFLARED_TOKEN
 
-# image versions
-XRAY_IMAGE=$XRAY_IMAGE
-HYSTERIA_IMAGE=$HYSTERIA_IMAGE
-GOST_IMAGE=$GOST_IMAGE
-TROJAN_GO_IMAGE=$TROJAN_GO_IMAGE
-CLOUDFLARED_IMAGE=$CLOUDFLARED_IMAGE
 EOF
 
 chmod 600 .env

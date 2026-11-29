@@ -3,7 +3,7 @@ services:
     # referrer: https://github.com/XTLS/Xray-core
     # referrer: https://xtls.github.io/en/config/inbounds/vless.html
     # referrer: https://xtls.github.io/en/config/transport.html
-    image: ${XRAY_IMAGE}
+    image: ghcr.io/xtls/xray-core:latest
     container_name: xray
     network_mode: host
     restart: unless-stopped
@@ -19,7 +19,7 @@ services:
   hysteria2:
     # referrer: https://github.com/apernet/hysteria
     # referrer: https://v2.hysteria.network/docs/getting-started/Server/
-    image: ${HYSTERIA_IMAGE}
+    image: tobyxdd/hysteria:latest
     container_name: hysteria2
     network_mode: host
     restart: unless-stopped
@@ -37,7 +37,7 @@ services:
     # referrer: https://github.com/haoel/haoel.github.io#34-%E7%94%A8-gost-%E8%AE%BE%E7%BD%AE-https-%E6%9C%8D%E5%8A%A1
     # referrer: https://gost.run/
     # referrer: https://github.com/haoel/haoel.github.io/issues/83
-    image: ${GOST_IMAGE}
+    image: gogost/gost:latest
     container_name: gost-warp
     network_mode: host
     restart: unless-stopped
@@ -55,7 +55,7 @@ services:
   trojan-go:
     # referrer: https://hub.docker.com/r/teddysun/trojan
     # referrer: https://github.com/Jrohy/trojan
-    image: ${TROJAN_GO_IMAGE}
+    image: teddysun/trojan-go:latest
     container_name: trojan-go
     network_mode: host
     restart: unless-stopped

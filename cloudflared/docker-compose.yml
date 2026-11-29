@@ -1,7 +1,7 @@
 services:
   cloudflared:
     # The token is stored only in the private runtime .env.
-    image: ${CLOUDFLARED_IMAGE}
+    image: cloudflare/cloudflared:latest
     container_name: cloudflared
     command: tunnel --no-autoupdate --metrics 127.0.0.1:20241 run --token ${CLOUDFLARED_TOKEN:?set CLOUDFLARED_TOKEN in .env}
     network_mode: host
