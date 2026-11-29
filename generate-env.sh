@@ -54,12 +54,12 @@ GOST_WARP_PASSWORD="$(openssl rand -hex 24)"
 GOST_WARP_PORT='2096'
 GOST_WARP_WS_PATH="/$(openssl rand -hex 12)"
 
-# Immutable image references. Update deliberately after testing.
-XRAY_IMAGE='ghcr.io/xtls/xray-core@sha256:592ec4d11f656db95598d01e76dbcc6e002d67360b96a5436500a938230f52c7'
-HYSTERIA_IMAGE='tobyxdd/hysteria@sha256:f66cda11f8e72e70bbf6f623d51ac6a09be878933850e0425c0253d7d756015e'
-GOST_IMAGE='gogost/gost@sha256:8c55dbfc307334fb0d715e10d8cadc7cda342430b416604914dbcf0f72cf4803'
-TROJAN_GO_IMAGE='teddysun/trojan-go@sha256:a22c0c7067b85f99c4043ea5d4ce0276eba31db7bf6c005f724c86844fc9d6fa'
-CLOUDFLARED_IMAGE='cloudflare/cloudflared@sha256:6b599ca3e974349ead3286d178da61d291961182ec3fe9c505e1dd02c8ac31b0'
+# Explicit versions avoid latest drift while keeping the runtime readable.
+XRAY_IMAGE='ghcr.io/xtls/xray-core:26.3.27'
+HYSTERIA_IMAGE='tobyxdd/hysteria:v2.8.1'
+GOST_IMAGE='gogost/gost:3.0.0'
+TROJAN_GO_IMAGE='teddysun/trojan-go:0.10.6'
+CLOUDFLARED_IMAGE='cloudflare/cloudflared:2026.3.0'
 
 # ══════════════════════════════════════════════════════════════════
 
@@ -178,7 +178,7 @@ ISP_SOCKS_PASSWORD=$ISP_SOCKS_PASSWORD
 CLOUDFLARED_ENABLED=$CLOUDFLARED_ENABLED
 CLOUDFLARED_TOKEN=$CLOUDFLARED_TOKEN
 
-# pinned images
+# image versions
 XRAY_IMAGE=$XRAY_IMAGE
 HYSTERIA_IMAGE=$HYSTERIA_IMAGE
 GOST_IMAGE=$GOST_IMAGE
