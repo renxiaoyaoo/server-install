@@ -1,0 +1,19 @@
+# service: gost-warp
+  gost-warp:
+    # referrer: https://github.com/haoel/haoel.github.io#34-%E7%94%A8-gost-%E8%AE%BE%E7%BD%AE-https-%E6%9C%8D%E5%8A%A1
+    # referrer: https://gost.run/
+    # referrer: https://github.com/haoel/haoel.github.io/issues/83
+    image: gogost/gost:latest
+    container_name: gost-warp
+    network_mode: host
+    restart: unless-stopped
+    volumes:
+      - ${CERT_DIR}:${CERT_DIR}:ro
+    command: >
+      -L "mwss://${GOST_WARP_USERNAME}:${GOST_WARP_PASSWORD}@:${GOST_WARP_PORT}?path=${GOST_WARP_WS_PATH}&certFile=${CERT_FILE}&keyFile=${KEY_FILE}"
+      -F "socks://localhost:40000"
+    healthcheck:
+      test: ["CMD", "/bin/gost", "-V"]
+      interval: 30s
+      timeout: 10s
+      retries: 3

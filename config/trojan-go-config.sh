@@ -1,11 +1,15 @@
 #!/bin/bash
+# Write the Trojan-Go server config. Called by install-proxy --trojan-go.
+# Runs as the deploy user; the config lives under ~/proxy-stack (600).
 set -euo pipefail
 
+: "${TROJAN_GO_CONFIG_PATH:?}" "${TROJAN_GO_PORT:?}" "${TROJAN_GO_PASSWORD:?}"
+: "${CERT_FILE:?}" "${KEY_FILE:?}" "${TROJAN_GO_WS_PATH:?}"
 : "${TROJAN_GO_FALLBACK_PORT:=8080}"
 
-sudo mkdir -p "$TROJAN_GO_CONFIG_PATH"
+mkdir -p "$TROJAN_GO_CONFIG_PATH"
 
-cat <<EOF2 | sudo tee "$TROJAN_GO_CONFIG_PATH/config.json" >/dev/null
+cat > "$TROJAN_GO_CONFIG_PATH/config.json" <<EOF2
 {
     "run_type": "server",
     "local_addr": "0.0.0.0",
@@ -28,3 +32,4 @@ cat <<EOF2 | sudo tee "$TROJAN_GO_CONFIG_PATH/config.json" >/dev/null
     }
 }
 EOF2
+chmod 600 "$TROJAN_GO_CONFIG_PATH/config.json"

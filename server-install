@@ -1,0 +1,68 @@
+#!/bin/bash
+# server-install: decoupled proxy-node installer.
+# Each step installs, verifies, or removes one thing; steps do not depend
+# on each other and can run in any order, any subset.
+#
+#   server-install install docker                      # optional, advance
+#   server-install install cert [--domain D] [--source origin|acme]
+#   server-install install proxy-plain [--xray] [--hysteria2] [--trojan-go] [--gost-warp]
+#   server-install install egress-socks --name N --address H --port P [--user U --pass W]
+#   server-install install egress-https --name N --address H --port P [--user U --pass W]
+#   server-install install egress-warp                 # warp-cli outlet
+#   server-install install cloudflared [--token T]
+#   server-install install all                         # old full install, for rollback
+#   server-install remove egress --name N [--publish]
+#   server-install publish <name...> [--server <ssh-target>]
+#   server-install verify [--only <a,b>] [--name <line>]
+#   server-install status
+#
+# No `deploy` command: publish only updates sub and pushes; Cloudflare
+# deploys the Worker automatically.
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+STEPS="$REPO_ROOT/steps"
+
+usage() {
+    sed -n '2,20p' "$0"
+    exit "${1:-0}"
+}
+
+cmd="${1:-}"; shift || true
+case "$cmd" in
+    install)
+        step="${1:-}"; shift || true
+        case "$step" in
+            docker)        exec bash "$STEPS/install-docker.sh" "$@" ;;
+            cert)          exec bash "$STEPS/install-cert.sh" "$@" ;;
+            proxy-plain)   exec bash "$STEPS/install-proxy.sh" "$@" ;;
+            egress-socks)  exec bash "$STEPS/install-egress.sh" socks "$@" ;;
+            egress-https)  exec bash "$STEPS/install-egress.sh" https "$@" ;;
+            egress-warp)   exec bash "$STEPS/install-egress-warp.sh" "$@" ;;
+            cloudflared)   exec bash "$STEPS/install-cloudflared.sh" "$@" ;;
+            all)
+                bash "$STEPS/install-docker.sh"
+                bash "$STEPS/install-cert.sh"
+                bash "$STEPS/install-egress-warp.sh"
+                bash "$STEPS/install-proxy.sh" --all
+                # cloudflared stays opt-in: only when the token is already set.
+                if [[ -n "${CLOUDFLARED_TOKEN:-}" ]]; then
+                    bash "$STEPS/install-cloudflared.sh"
+                fi
+                ;;
+            *) usage 1 ;;
+        esac
+        ;;
+    remove)
+        what="${1:-}"; shift || true
+        case "$what" in
+            egress) exec bash "$STEPS/remove-egress.sh" egress "$@" ;;
+            *) usage 1 ;;
+        esac
+        ;;
+    publish) exec python3 "$STEPS/publish.py" "$@" ;;
+    verify)  exec bash "$STEPS/verify.sh" "$@" ;;
+    status)  exec bash "$STEPS/status.sh" "$@" ;;
+    -h|--help|help|"") usage 0 ;;
+    *) usage 1 ;;
+esac
