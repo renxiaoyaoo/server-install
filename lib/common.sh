@@ -139,7 +139,7 @@ ensure_docker() {
     if docker info >/dev/null 2>&1; then return 0; fi
     if ! command -v docker >/dev/null 2>&1; then
         log_info "Docker not found, installing it (sudo)..."
-        bash "$REPO_ROOT/base/docker-install.sh"
+        bash "$REPO_ROOT/steps/install-docker.sh"
     fi
     if docker info >/dev/null 2>&1; then return 0; fi
     # Installed but the current shell has no access (group membership).
