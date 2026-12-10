@@ -62,7 +62,14 @@ if want xray && [[ "$INSTALLED" == *" xray "* ]]; then
     check_listener tcp "${VLESS_REALITY_PORT:-443}"
     # REALITY fallback protection (design doc §1/§5): fixed limits equal
     # the defaults, Target/SNI not a banned domain.
-    REALITY_BANNED_DOMAINS="$REALITY_BANNED_DOMAINS" python3 - "$XRAY_DIR/config.json" <<'PY'
+    # config.json is root:65532 640 (xray_reassemble locks it down for
+    # the container user), so the installer cannot open it on the host;
+    # do NOT weaken it to 644 -- it holds the Reality private key. Read
+    # it through the running container instead (check_container above
+    # already proved it is running): the same file the container itself
+    # consumes.
+    REALITY_BANNED_DOMAINS="$REALITY_BANNED_DOMAINS" python3 - \
+        <(docker exec xray cat "${XRAY_CONFIG_PATH:-$XRAY_DIR}/config.json") <<'PY'
 import json, os, sys
 cfg = json.load(open(sys.argv[1]))
 rs = cfg["inbounds"][0]["streamSettings"]["realitySettings"]
