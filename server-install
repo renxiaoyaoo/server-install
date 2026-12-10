@@ -21,7 +21,17 @@
 # deploys the Worker automatically.
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Resolve symlinks: the installed entry point is a symlink at
+# /usr/local/bin/server-install -> ~/proxy-stack/server-install/server-install.
+# BASH_SOURCE[0] gives the symlink path, so dirname would point at
+# /usr/local/bin and STEPS would not exist. Follow the link to the real file.
+SOURCE="${BASH_SOURCE[0]}"
+while [ -L "$SOURCE" ]; do
+  DIR="$(cd "$(dirname "$SOURCE")" && pwd)"
+  SOURCE="$(readlink "$SOURCE")"
+  [[ $SOURCE != /* ]] && SOURCE="$DIR/$SOURCE"
+done
+REPO_ROOT="$(cd "$(dirname "$SOURCE")" && pwd)"
 STEPS="$REPO_ROOT/steps"
 
 usage() {
