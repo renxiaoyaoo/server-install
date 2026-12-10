@@ -20,8 +20,14 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 [[ -n "$NAME" ]] || die "remove egress: --name is required"
-[[ -f "$XRAY_DIR/outbounds/$NAME.json" ]] \
-    || die "remove egress: no such line '$NAME' (no fragment $XRAY_DIR/outbounds/$NAME.json)"
+[[ "$NAME" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || die "invalid line name"
+assert_managed_layout
+if [[ ! -f "$XRAY_DIR/outbounds/$NAME.json" ]]; then
+    if [[ "$PUBLISH" == true ]]; then
+        exec bash "$REPO_ROOT/server-install" publish --remove "$NAME"
+    fi
+    die "remove egress: no such line '$NAME'"
+fi
 
 ENV_KEY="$(env_name "$NAME")"
 ensure_runtime_dir
@@ -38,7 +44,7 @@ xray_restart
 log_info "egress line removed: $NAME (server side only)"
 
 if [[ "$PUBLISH" == true ]]; then
-    python3 "$REPO_ROOT/steps/publish.py" --remove "$NAME"
+    bash "$REPO_ROOT/server-install" publish --remove "$NAME"
 else
     log_info "sub node left in place; re-run with --publish to withdraw it from sub"
 fi

@@ -4,7 +4,7 @@
 # generate-cert.sh, or ACME in phase 2). This step only verifies the files
 # exist, match each other, and have the right modes, then records them.
 #
-#   server-install install cert [--domain 111184.xyz] [--source origin|acme]
+#   server-install install cert [--domain example.com] [--source origin|acme]
 #
 # Layout: $HOME/cert/<domain>/<domain>.pem (cert + chain) and
 #         $HOME/cert/<domain>/<domain>.key (unencrypted private key).
@@ -14,7 +14,7 @@ set -euo pipefail
 # shellcheck source=../lib/common.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/common.sh"
 
-DOMAIN="111184.xyz"
+DOMAIN="${CERT_DOMAIN:-}"
 SOURCE="origin"
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -26,6 +26,8 @@ done
 
 [[ "$SOURCE" == origin ]] || die "install cert --source acme is phase 2; use --source origin (private generate-cert.sh)"
 
+[[ -n "$DOMAIN" ]] || die "pass --domain or set CERT_DOMAIN"
+assert_managed_layout
 CERT_DIR="$HOME/cert/$DOMAIN"
 CERT_FILE="$CERT_DIR/$DOMAIN.pem"
 KEY_FILE="$CERT_DIR/$DOMAIN.key"

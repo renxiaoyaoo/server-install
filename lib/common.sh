@@ -21,7 +21,26 @@ die()       { log_error "$*"; exit 1; }
 # --- .env ----------------------------------------------------------------
 # .env lives at $RUNTIME_DIR/.env, mode 600. Each step writes only its own
 # keys via env_set; existing values are reused, never regenerated.
+assert_managed_layout() {
+    local key expected value
+    if [[ -f "$RUNTIME_DIR/compose.yml" && -z "$(env_get PROXY_SERVICES)" ]] ||
+       [[ "$(env_get ISP_EGRESS_ENABLED)" == true ]]; then
+        die "legacy stack detected; leave it running and follow docs/migration.md on a new server"
+    fi
+    for key in XRAY_CONFIG_PATH HYSTERIA2_CONFIG_PATH TROJAN_GO_CONFIG_PATH; do
+        case "$key" in
+            XRAY_CONFIG_PATH) expected="$XRAY_DIR" ;;
+            HYSTERIA2_CONFIG_PATH) expected="$RUNTIME_DIR/hysteria" ;;
+            TROJAN_GO_CONFIG_PATH) expected="$RUNTIME_DIR/trojan-go" ;;
+        esac
+        value="$(env_get "$key")"
+        [[ -z "$value" || "$value" == "$expected" ]] ||
+            die "$key points outside the managed layout; follow docs/migration.md before changing this stack"
+    done
+}
+
 ensure_runtime_dir() {
+    assert_managed_layout
     mkdir -p "$RUNTIME_DIR" "$XRAY_DIR/outbounds" "$XRAY_DIR/routing"
     if [[ ! -f "$ENV_FILE" ]]; then
         : > "$ENV_FILE"
@@ -61,24 +80,9 @@ gen_password() { openssl rand -hex 24; }
 gen_hex()      { openssl rand -hex "${1:-12}"; }
 gen_short_id() { openssl rand -hex 8; }
 
-# --- REALITY fallback protection (design doc §1) ------------------------
-# A REALITY target that is a large public CDN (or another hot site) lets
-# anyone burn the server's bandwidth through the unauthenticated fallback,
-# and that traffic never shows up in the Xray panel. Two rules:
-#   1. never default to a banned domain; the installer picks a cold target
-#      at random (verified 2026-12-10: TLS 1.3, no Cloudflare / Akamai /
-#      Fastly / CloudFront / Google fronting) and logs the choice;
-#   2. always rate-limit the fallback (one fixed conservative set; see
-#      lib/xray-assemble.py FALLBACK_LIMIT_*).
-# An explicitly passed --reality-target is still checked against the ban.
+# --- REALITY policy ------------------------------------------------------
+# Require an operator-selected target. Network suitability is site-specific.
 REALITY_BANNED_DOMAINS="cloudflare.com akamai.com akamaihd.net akamaized.net fastly.net cloudfront.net amazonaws.com microsoft.com apple.com nvidia.com google.com gstatic.com"
-# Cold candidates, verified 2026-12-10 (TLS 1.3, self-hosted, no big-CDN
-# headers). Do not extend this list without re-verifying the same way.
-REALITY_COLD_TARGETS="www.gnu.org www.debian.org www.openbsd.org"
-
-# reality_target_banned <domain> -> 0 if the domain is (a subdomain of) a
-# banned domain, 1 otherwise. "www.cloudflare.com" and "cloudflare.com"
-# both match; "notcloudflare.com" does not.
 reality_target_banned() {
     local domain="${1%%:*}" banned
     domain="$(printf '%s' "$domain" | tr '[:upper:]' '[:lower:]')"
@@ -87,11 +91,6 @@ reality_target_banned() {
     done
     return 1
 }
-
-# REALITY fallback limits are one fixed conservative set, defined in
-# lib/xray-assemble.py (FALLBACK_LIMIT_*, anchored to the 0号 live values:
-# upload 7689 B/s, download 11337 B/s, burst = 2x base, afterBytes 0).
-# No randomization, no per-install values, no .env keys.
 
 # Generate a Reality keypair with the Xray image. Prints "PRIVATE PUBLIC".
 gen_reality_keys() {
@@ -108,6 +107,11 @@ gen_reality_keys() {
 # Ensure the VLESS Reality identity exists in .env (generate once, reuse).
 ensure_reality_identity() {
     local private public keys
+    if [[ -z "$(env_get REALITY_TARGET)" && -n "${REALITY_TARGET_HOST:-}" ]]; then
+        reality_target_banned "$REALITY_TARGET_HOST" && die "choose a non-CDN Reality target"
+        env_set REALITY_SERVER_NAME "$REALITY_TARGET_HOST"
+        env_set REALITY_TARGET "$REALITY_TARGET_HOST:443"
+    fi
     if [[ -z "$(env_get VLESS_UUID)" ]]; then env_set VLESS_UUID "$(gen_uuid)"; fi
     if [[ -z "$(env_get REALITY_SHORT_ID)" ]]; then env_set REALITY_SHORT_ID "$(gen_short_id)"; fi
     if [[ -z "$(env_get REALITY_PRIVATE_KEY)" || -z "$(env_get REALITY_PUBLIC_KEY)" ]]; then
@@ -116,21 +120,22 @@ ensure_reality_identity() {
         env_set REALITY_PRIVATE_KEY "$private"
         env_set REALITY_PUBLIC_KEY "$public"
     fi
-    # Target / SNI: never default to a banned domain. If neither is set,
-    # pick a cold candidate at random and log it; a pre-set value is kept
-    # as-is (generate-once-reuse) and is caught by verify instead.
     if [[ -z "$(env_get REALITY_SERVER_NAME)" && -z "$(env_get REALITY_TARGET)" ]]; then
-        local pick
-        pick="$(printf '%s\n' $REALITY_COLD_TARGETS | shuf -n 1)"
-        env_set REALITY_SERVER_NAME "$pick"
-        env_set REALITY_TARGET "$pick:443"
-        log_info "Reality target picked (cold, randomized): $pick"
+        die "set --reality-target to a suitable TLS 1.3 hostname before installing Xray"
     elif [[ -z "$(env_get REALITY_SERVER_NAME)" ]]; then
         env_set REALITY_SERVER_NAME "$(env_get REALITY_TARGET | sed 's/:[0-9]*$//')"
     elif [[ -z "$(env_get REALITY_TARGET)" ]]; then
         env_set REALITY_TARGET "$(env_get REALITY_SERVER_NAME):443"
     fi
     if [[ -z "$(env_get VLESS_REALITY_PORT)" ]]; then env_set VLESS_REALITY_PORT "443"; fi
+    # Randomize once per server, retain on repeats. Values are bytes/second.
+    local direction value
+    for direction in UPLOAD DOWNLOAD; do
+        if [[ -z "$(env_get "REALITY_FALLBACK_${direction}_BPS")" ]]; then
+            value="$(python3 -c 'import secrets; print(6144 + secrets.randbelow(8193))')"
+            env_set "REALITY_FALLBACK_${direction}_BPS" "$value"
+        fi
+    done
 }
 
 # --- docker ---------------------------------------------------------------
@@ -144,8 +149,7 @@ ensure_docker() {
     if docker info >/dev/null 2>&1; then return 0; fi
     # Installed but the current shell has no access (group membership).
     if getent group docker | grep -qw "$USER"; then
-        log_info "Docker installed; re-running under the docker group..."
-        exec sg docker -c "$0 $*"
+        die "Docker group membership changed; log in again and retry the same command"
     fi
     die "Docker is installed but not usable from this shell; log in again and retry"
 }
@@ -188,13 +192,14 @@ ensure_sysctl_port() {
 # pinned Xray image (uid/gid 65532) can read it through the bind mount.
 xray_reassemble() {
     ensure_runtime_dir
-    python3 "$REPO_ROOT/lib/xray-assemble.py" "$ENV_FILE" "$XRAY_DIR"
-    # Only the config file is locked down. Do NOT chown/chmod $XRAY_DIR
-    # itself: the installer (ubuntu) must keep mkdir access to it for
-    # outbounds/routing, and the container runs as root so it reads the
-    # file regardless of directory ownership. (Fra-2 validation, #32:
-    # chown 0:65532 + chmod 750 on the directory broke install with
-    # "mkdir: Permission denied".)
+    python3 "$REPO_ROOT/lib/xray-assemble.py" "$ENV_FILE" "$XRAY_DIR" --candidate
+    # Test the candidate before atomically replacing the live config.
+    sudo chown 0:65532 "$XRAY_DIR/config.json.candidate"
+    sudo chmod 640 "$XRAY_DIR/config.json.candidate"
+    docker run --rm -v "$XRAY_DIR:$XRAY_DIR:ro" ghcr.io/xtls/xray-core:26.3.27 \
+        run -test -config "$XRAY_DIR/config.json.candidate" >/dev/null
+    mv -f "$XRAY_DIR/config.json.candidate" "$XRAY_DIR/config.json"
+    # Keep the deploy user able to replace config while the image can read it.
     sudo chown 0:65532 "$XRAY_DIR/config.json"
     sudo chmod 640 "$XRAY_DIR/config.json"
     chmod 600 "$XRAY_DIR"/outbounds/*.json "$XRAY_DIR"/routing/*.json 2>/dev/null || true
@@ -252,10 +257,11 @@ server_region() {
 # Default std proxy name for this server, e.g. jp-std.
 server_std_name() { echo "$(server_region)-std"; }
 
-# Default public host for this server, e.g. jp-1.111184.xyz.
+# Public endpoint is instance configuration, never inferred from a domain.
 server_host() {
-    if [[ -n "${SERVER_HOST:-}" ]]; then echo "$SERVER_HOST"; return 0; fi
-    echo "$(hostname).111184.xyz"
+    local host="${SERVER_HOST:-$(env_get SERVER_HOST)}"
+    [[ "$host" =~ ^[a-zA-Z0-9][a-zA-Z0-9.:-]*$ ]] || die "set --host or SERVER_HOST to a public DNS name/address"
+    printf '%s\n' "$host"
 }
 
 # Sanitize a line name for .env keys: jp-low -> JP_LOW.
@@ -281,6 +287,7 @@ write_descriptor() {  # write_descriptor <path> <json>
 # /usr/local/bin when sudo allows. Best effort: failure is not fatal.
 self_install() {
     local dest="$RUNTIME_DIR/server-install"
+    [[ "$REPO_ROOT" != "$dest" ]] || return 0
     mkdir -p "$dest"
     cp -a "$REPO_ROOT/server-install" "$REPO_ROOT/lib" "$REPO_ROOT/steps" \
         "$REPO_ROOT/config" "$REPO_ROOT/compose" "$REPO_ROOT/base" "$dest/"

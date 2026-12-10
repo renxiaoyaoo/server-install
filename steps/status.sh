@@ -6,6 +6,8 @@ set -euo pipefail
 # shellcheck source=../lib/common.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/common.sh"
 
+eval "$(python3 "$REPO_ROOT/lib/envfile.py" export "$ENV_FILE")"
+
 echo "runtime: $RUNTIME_DIR"
 echo "env:     $([[ -f "$ENV_FILE" ]] && echo present || echo missing)"
 echo "services: $(env_get PROXY_SERVICES || echo none)"

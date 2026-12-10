@@ -22,8 +22,12 @@ PROTOCOL="${1:-}"; shift || true
     || die "install egress: protocol must be socks or https"
 
 NAME="" ADDRESS="" PORT="" USERNAME="" PASSWORD="" TLS=""
+HOST="${SERVER_HOST:-}"
+REALITY_TARGET_OPT=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
+        --host) HOST="$2"; shift 2 ;;
+        --reality-target) REALITY_TARGET_OPT="$2"; shift 2 ;;
         --name) NAME="$2"; shift 2 ;;
         --address) ADDRESS="$2"; shift 2 ;;
         --port) PORT="$2"; shift 2 ;;
@@ -45,8 +49,18 @@ done
 ENV_KEY="$(env_name "$NAME")"
 read -r REGION KIND <<< "$(name_region_kind "$NAME")"
 
-ensure_docker
+HOST="${HOST:-$(server_host)}"
+SERVER_HOST="$HOST"
+server_host >/dev/null
 ensure_runtime_dir
+env_set SERVER_HOST "$HOST"
+ensure_docker
+
+if [[ -n "$REALITY_TARGET_OPT" ]]; then
+    reality_target_banned "$REALITY_TARGET_OPT" && die "choose a non-CDN Reality target"
+    env_set REALITY_SERVER_NAME "$REALITY_TARGET_OPT"
+    env_set REALITY_TARGET "$REALITY_TARGET_OPT:443"
+fi
 
 # --- line identity (generate once, reuse) ----------------------------------
 if [[ -z "$(env_get "EGRESS_${ENV_KEY}_UUID")" ]]; then
@@ -93,11 +107,12 @@ fi
 # Fill in any missing Reality identity keys so a legacy Xray without
 # them still assembles.
 ensure_reality_identity
+bash "$REPO_ROOT/steps/install-monitoring.sh"
 xray_reassemble
 if [[ "$XRAY_WAS_MISSING" == true ]]; then
     service_add xray
-    ufw_allow "443/tcp"  # the minimal Xray serves VLESS Reality on 443
-    compose pull
+    ufw_allow "$(env_get VLESS_REALITY_PORT)/tcp"  # the minimal Xray serves VLESS Reality on 443
+    compose pull xray
     compose up -d xray
 else
     xray_restart
@@ -111,38 +126,15 @@ else
     [[ "$TLS" == true ]] && CURL_PROXY=(-x "https://$ADDRESS:$PORT") || CURL_PROXY=(-x "http://$ADDRESS:$PORT")
 fi
 [[ -n "$USERNAME" ]] && CURL_PROXY+=(--proxy-user "$USERNAME:$PASSWORD")
-EXIT_IP="$(curl "${CURL_PROXY[@]}" --max-time 15 -s https://ipinfo.io/ip || true)"
-[[ -n "$EXIT_IP" ]] || log_warn "upstream $ADDRESS:$PORT did not answer the exit-IP check; descriptor exit_ip left empty"
+EXIT_IP="$(curl "${CURL_PROXY[@]}" --max-time 15 -fsS https://ipinfo.io/ip || true)"
+[[ -n "$EXIT_IP" ]] || log_warn "upstream did not answer the exit-IP check; descriptor exit_ip left empty"
 
 # --- node descriptor -------------------------------------------------------
 HOST="$(server_host)"
-python3 - "$RUNTIME_DIR/node-$NAME.json" <<PY
-import json, os, sys
-env = {}
-with open("$ENV_FILE") as f:
-    for line in f:
-        line = line.strip()
-        if line and not line.startswith("#") and "=" in line:
-            k, v = line.split("=", 1)
-            env[k.strip()] = v.strip()
-d = {
-    "name": "$NAME", "region": "$REGION", "kind": "$KIND",
-    "protocol": "$PROTOCOL", "host": "$HOST", "port": 443,
-    "uuid": env.get("EGRESS_${ENV_KEY}_UUID", ""),
-    "reality_public_key": env.get("REALITY_PUBLIC_KEY", ""),
-    "reality_short_id": env.get("REALITY_SHORT_ID", ""),
-    "reality_server_name": env.get("REALITY_SERVER_NAME", ""),
-    "exit_ip": "$EXIT_IP",
-    "upstream": {"protocol": "$PROTOCOL", "address": "$ADDRESS",
-                 "port": int("$PORT"), "tls": "$TLS" == "true"},
-}
-with open(sys.argv[1], "w") as f:
-    json.dump(d, f, indent=2)
-    f.write("\n")
-os.chmod(sys.argv[1], 0o600)
-PY
+python3 "$REPO_ROOT/lib/descriptor.py" "$ENV_FILE" "$RUNTIME_DIR/node-$NAME.json" \
+    "$NAME" "$REGION" "$KIND" "$HOST" "$EXIT_IP"
 
 self_install
-log_info "egress-$PROTOCOL installed: $NAME ($ADDRESS:$PORT, exit ${EXIT_IP:-unknown}). Descriptor: $RUNTIME_DIR/node-$NAME.json"
+log_info "egress-$PROTOCOL installed: $NAME. Descriptor: $RUNTIME_DIR/node-$NAME.json"
 
 bash "$REPO_ROOT/steps/verify.sh" --only egress --name "$NAME"

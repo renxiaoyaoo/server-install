@@ -16,8 +16,7 @@ Base (always present):
     (email = the line name, flow xtls-rprx-vision)
   - outbounds direct + block
   - sniffing on, Reality target/serverNames/shortIds from the .env, plus
-    the fixed fallback rate limits (limitFallbackUpload/Download,
-    FALLBACK_LIMIT_* below)
+    persisted per-server fallback rate limits
 
 Fragments (one file per line, added by install-egress, removed by
 remove-egress):
@@ -50,15 +49,11 @@ def required(env, name):
     return value
 
 
-# REALITY fallback rate limits (design doc §1): one fixed conservative
-# set, anchored to the 0号 live values (2026-12-10, verified: upload
-# 7689 B/s, download 11337 B/s, burst = 2x base, afterBytes 0; at
-# 11 KB/s download, stealing 500 GB takes ~520 days). No randomization,
-# no per-install values, no .env keys.
-FALLBACK_LIMIT_UPLOAD_BPS = 7689
-FALLBACK_LIMIT_UPLOAD_BURST = 15378
-FALLBACK_LIMIT_DOWNLOAD_BPS = 11337
-FALLBACK_LIMIT_DOWNLOAD_BURST = 22674
+def fallback_limit(env, direction):
+    bps = int(required(env, f"REALITY_FALLBACK_{direction}_BPS"))
+    if not 1 <= bps <= 65536:
+        raise SystemExit("fallback limit must be between 1 and 65536 bytes/second")
+    return {"afterBytes": 0, "bytesPerSec": bps, "burstBytesPerSec": bps * 2}
 
 
 def main(argv):
@@ -104,6 +99,15 @@ def main(argv):
             with open(os.path.join(route_dir, fname), encoding="utf-8") as f:
                 rules.append(json.load(f))
 
+    route_users = {user for rule in rules for user in rule.get("user", [])}
+    outbound_tags = {outbound["tag"] for outbound in outbounds}
+    for client in clients[1:]:
+        if client["email"] not in route_users:
+            raise SystemExit("egress identity has no routing rule; refusing direct fallback")
+    for rule in rules:
+        if rule.get("outboundTag") not in outbound_tags:
+            raise SystemExit("routing rule references a missing outbound")
+
     config = {
         "log": {"loglevel": "warning"},
         "inbounds": [{
@@ -121,18 +125,8 @@ def main(argv):
                     "serverNames": [required(env, "REALITY_SERVER_NAME")],
                     "privateKey": required(env, "REALITY_PRIVATE_KEY"),
                     "shortIds": [required(env, "REALITY_SHORT_ID")],
-                    # Fallback rate limits (design doc §1): fixed
-                    # conservative defaults (FALLBACK_LIMIT_* above).
-                    "limitFallbackUpload": {
-                        "afterBytes": 0,
-                        "bytesPerSec": FALLBACK_LIMIT_UPLOAD_BPS,
-                        "burstBytesPerSec": FALLBACK_LIMIT_UPLOAD_BURST,
-                    },
-                    "limitFallbackDownload": {
-                        "afterBytes": 0,
-                        "bytesPerSec": FALLBACK_LIMIT_DOWNLOAD_BPS,
-                        "burstBytesPerSec": FALLBACK_LIMIT_DOWNLOAD_BURST,
-                    },
+                    "limitFallbackUpload": fallback_limit(env, "UPLOAD"),
+                    "limitFallbackDownload": fallback_limit(env, "DOWNLOAD"),
                 },
             },
             "sniffing": {
@@ -145,7 +139,7 @@ def main(argv):
     if rules:
         config["routing"] = {"rules": rules}
 
-    out_path = os.path.join(xray_dir, "config.json")
+    out_path = os.path.join(xray_dir, "config.json.candidate" if "--candidate" in argv[3:] else "config.json")
     tmp_path = out_path + ".tmp"
     with open(tmp_path, "w", encoding="utf-8") as f:
         json.dump(config, f, indent=2)

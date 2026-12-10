@@ -11,14 +11,13 @@
 #   server-install install egress-https --name N --address H --port P [--user U --pass W]
 #   server-install install egress-warp                 # warp-cli outlet
 #   server-install install cloudflared [--token T]
-#   server-install install all                         # new step orchestration, NOT the old full install; the old full install is bootstrap.sh (kept for rollback)
+#   server-install install all                         # new step orchestration, NOT the old full install; legacy installations require the migration guide
 #   server-install remove egress --name N [--publish]
-#   server-install publish <name...> [--server <ssh-target>]
+#   server-install publish <adapter arguments...>  # explicit SERVER_INSTALL_PUBLISH_ADAPTER
 #   server-install verify [--only <a,b>] [--name <line>]
 #   server-install status
 #
-# No `deploy` command: publish only updates sub and pushes; Cloudflare
-# deploys the Worker automatically.
+# No core deployment/publishing backend: optional adapters own publication.
 set -euo pipefail
 
 # Resolve symlinks: the installed entry point is a symlink at
@@ -52,12 +51,15 @@ case "$cmd" in
             egress-warp)   exec bash "$STEPS/install-egress-warp.sh" "$@" ;;
             cloudflared)   exec bash "$STEPS/install-cloudflared.sh" "$@" ;;
             all)
+                [[ $# -eq 0 ]] || { echo 'install all uses SERVER_HOST, CERT_DOMAIN and the saved Reality target; use individual steps for flags.' >&2; exit 1; }
+                . "$REPO_ROOT/lib/common.sh"
+                assert_managed_layout
                 bash "$STEPS/install-docker.sh"
                 bash "$STEPS/install-cert.sh"
                 bash "$STEPS/install-egress-warp.sh"
                 bash "$STEPS/install-proxy.sh" --all
                 # cloudflared stays opt-in: only when the token is already set.
-                if [[ -n "${CLOUDFLARED_TOKEN:-}" ]]; then
+                if [[ -n "${CLOUDFLARED_TOKEN:-$(env_get CLOUDFLARED_TOKEN)}" ]]; then
                     bash "$STEPS/install-cloudflared.sh"
                 fi
                 ;;
@@ -71,7 +73,14 @@ case "$cmd" in
             *) usage 1 ;;
         esac
         ;;
-    publish) exec python3 "$STEPS/publish.py" "$@" ;;
+    publish)
+        adapter="${SERVER_INSTALL_PUBLISH_ADAPTER:-}"
+        [[ -n "$adapter" && -x "$adapter" ]] || {
+            echo 'Set SERVER_INSTALL_PUBLISH_ADAPTER to an executable adapter; see adapters/README.md.' >&2
+            exit 1
+        }
+        exec "$adapter" "$@"
+        ;;
     verify)  exec bash "$STEPS/verify.sh" "$@" ;;
     status)  exec bash "$STEPS/status.sh" "$@" ;;
     -h|--help|help|"") usage 0 ;;

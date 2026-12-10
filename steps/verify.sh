@@ -19,7 +19,6 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-ensure_runtime_dir
 eval "$(python3 "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/envfile.py" export "$ENV_FILE")"
 
 want() {  # want xray -> 0 if xray is in the requested set
@@ -56,12 +55,22 @@ check_listener() {  # check_listener tcp 443
 }
 
 INSTALLED=" $(env_get PROXY_SERVICES) "
+if [[ -n "$ONLY" ]]; then
+    IFS=',' read -ra requested <<< "$ONLY"
+    for component in "${requested[@]}"; do
+        case "$component" in
+            egress|warp) ;;
+            xray|hysteria2|trojan-go|gost-warp|cloudflared)
+                [[ "$INSTALLED" == *" $component "* ]] || die "$component is not installed" ;;
+            *) die "unknown verification component: $component" ;;
+        esac
+    done
+fi
 
 if want xray && [[ "$INSTALLED" == *" xray "* ]]; then
     check_container xray
     check_listener tcp "${VLESS_REALITY_PORT:-443}"
-    # REALITY fallback protection (design doc §1/§5): fixed limits equal
-    # the defaults, Target/SNI not a banned domain.
+    # REALITY fallback protection (design doc §1/§5): nonzero limits, Target/SNI not a banned domain.
     # config.json is root:65532 640 (xray_reassemble locks it down for
     # the container user), so the installer cannot open it on the host;
     # do NOT weaken it to 644 -- it holds the Reality private key. Read
@@ -74,19 +83,13 @@ if want xray && [[ "$INSTALLED" == *" xray "* ]]; then
 import json, os, sys
 cfg = json.load(open(sys.argv[1]))
 rs = cfg["inbounds"][0]["streamSettings"]["realitySettings"]
-expected = {
-    "limitFallbackUpload": {"bytesPerSec": 7689, "burstBytesPerSec": 15378},
-    "limitFallbackDownload": {"bytesPerSec": 11337, "burstBytesPerSec": 22674},
-}
-for side, want in expected.items():
-    lim = rs.get(side)
-    if not lim:
-        raise SystemExit(f"REALITY {side} missing from config")
-    for key, value in want.items():
-        if lim.get(key) != value:
-            raise SystemExit(f"REALITY {side}.{key} must be the fixed default {value}, got {lim.get(key)!r}")
-    if lim.get("afterBytes", 0) != 0:
-        raise SystemExit(f"REALITY {side}.afterBytes must be 0, got {lim.get('afterBytes')!r}")
+for side in ("limitFallbackUpload", "limitFallbackDownload"):
+    lim = rs.get(side, {})
+    bps = lim.get("bytesPerSec", 0)
+    if not isinstance(bps, int) or not 1 <= bps <= 65536:
+        raise SystemExit(f"REALITY {side} must have a nonzero conservative limit")
+    if lim.get("burstBytesPerSec") != bps * 2 or lim.get("afterBytes", 0) != 0:
+        raise SystemExit(f"REALITY {side} has invalid burst/threshold")
 banned = os.environ.get("REALITY_BANNED_DOMAINS", "").split()
 def is_banned(host):
     host = host.split(":")[0].lower()
@@ -97,6 +100,11 @@ if bad:
     raise SystemExit(f"banned Reality target/serverName: {bad}")
 print("OK: Reality fallback limits set, target not banned")
 PY
+    iface="$(env_get TRAFFIC_INTERFACE)"
+    [[ -n "$iface" && -s "$RUNTIME_DIR/traffic-baseline.json" ]] || die "traffic monitoring baseline missing"
+    systemctl is-active --quiet vnstat || die "vnstat is not active"
+    vnstat -i "$iface" -d >/dev/null
+    vnstat -i "$iface" -m >/dev/null
 fi
 if want hysteria2 && [[ "$INSTALLED" == *" hysteria2 "* ]]; then
     check_container hysteria2
@@ -128,8 +136,17 @@ if want cloudflared && [[ "${CLOUDFLARED_ENABLED:-false}" == true ]]; then
         || die "cloudflared tunnel is not ready"
     log_info "OK: cloudflared tunnel ready"
 fi
-if want egress; then
-    [[ -n "$NAME" ]] || die "verify --only egress needs --name <line>"
+if want egress && [[ -z "$NAME" ]]; then
+    shopt -s nullglob
+    lines=("$XRAY_DIR"/outbounds/*.json)
+    if [[ "$ONLY" == egress && ${#lines[@]} -eq 0 ]]; then
+        die "no egress lines installed"
+    fi
+    for line in "${lines[@]}"; do
+        bash "$0" --only egress --name "$(basename "$line" .json)"
+    done
+fi
+if want egress && [[ -n "$NAME" ]]; then
     [[ -f "$XRAY_DIR/outbounds/$NAME.json" && -f "$XRAY_DIR/routing/$NAME.json" ]] \
         || die "egress line '$NAME' has no fragments in $XRAY_DIR"
     python3 -c 'import json, sys; json.load(open(sys.argv[1])); json.load(open(sys.argv[2]))' \
@@ -155,9 +172,9 @@ if want egress; then
         CURL_ARGS=(-x "http://$ADDR:$PORT")
     fi
     [[ -n "$USER" ]] && CURL_ARGS+=(--proxy-user "$USER:$PASS")
-    EXIT_IP="$(curl "${CURL_ARGS[@]}" --max-time 15 -s https://ipinfo.io/ip || true)"
-    [[ -n "$EXIT_IP" ]] || die "egress line '$NAME' upstream $ADDR:$PORT did not answer"
-    log_info "OK: egress $NAME via $ADDR:$PORT, exit $EXIT_IP"
+    EXIT_IP="$(curl "${CURL_ARGS[@]}" --max-time 15 -fsS https://ipinfo.io/ip || true)"
+    [[ -n "$EXIT_IP" ]] || die "egress line '$NAME' upstream did not answer"
+    log_info "OK: egress $NAME upstream answers"
 fi
 
 echo 'OK: all requested checks passed'

@@ -14,10 +14,8 @@
 # residential-egress selection (see the design doc).
 #
 # REALITY fallback protection (design doc §1): --xray always writes the
-# fixed fallback limits into realitySettings, never defaults the
-# Target to a large public CDN (a cold target is picked at random and
-# logged). --reality-target lets the operator pick the cold domain
-# explicitly; a banned domain is refused.
+# persisted per-server fallback limits into realitySettings. The operator
+# selects the target explicitly; a banned domain is refused.
 set -euo pipefail
 
 # shellcheck source=../lib/common.sh
@@ -45,10 +43,13 @@ done
 [[ -n "$NAME" ]] || NAME="$(server_std_name)"
 [[ -n "$REGION" ]] || REGION="$(server_region)"
 [[ -n "$HOST" ]] || HOST="$(server_host)"
-SERVER_HOST="$HOST"  # for server_host() in later steps of this run
+[[ "$NAME" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || die "invalid node name"
+SERVER_HOST="$HOST"
+server_host >/dev/null
 
-ensure_docker
 ensure_runtime_dir
+env_set SERVER_HOST "$HOST"
+ensure_docker
 eval "$(python3 "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/envfile.py" export "$ENV_FILE")"
 
 # --- certificate (only the components that terminate TLS need it) --------
@@ -67,6 +68,7 @@ if [[ "$WANT_XRAY" == true ]]; then
         log_info "Reality target set explicitly: $REALITY_TARGET_OPT"
     fi
     ensure_reality_identity
+    bash "$REPO_ROOT/steps/install-monitoring.sh"
     [[ -z "$(env_get XRAY_CONFIG_PATH)" ]] && env_set XRAY_CONFIG_PATH "$RUNTIME_DIR/xray"
 fi
 if [[ "$WANT_HYSTERIA2" == true ]]; then
@@ -114,63 +116,29 @@ if [[ "$WANT_TROJAN" == true ]]; then
 fi
 
 # --- firewall: only the ports this step's components use -------------------
-[[ "$WANT_XRAY" == true ]] && ufw_allow "443/tcp"
-[[ "$WANT_HYSTERIA2" == true ]] && ufw_allow "443/udp"
-[[ "$WANT_TROJAN" == true ]] && ufw_allow "8443/tcp"
-[[ "$WANT_GOST" == true ]] && ufw_allow "2096/tcp"
+[[ "$WANT_XRAY" == true ]] && ufw_allow "$(env_get VLESS_REALITY_PORT)/tcp"
+[[ "$WANT_HYSTERIA2" == true ]] && ufw_allow "$(env_get HYSTERIA2_PORT)/udp"
+[[ "$WANT_TROJAN" == true ]] && ufw_allow "$(env_get TROJAN_GO_PORT)/tcp"
+[[ "$WANT_GOST" == true ]] && ufw_allow "$(env_get GOST_WARP_PORT)/tcp"
 
 # --- containers ------------------------------------------------------------
 [[ "$WANT_XRAY" == true ]] && service_add xray
 [[ "$WANT_HYSTERIA2" == true ]] && service_add hysteria2
 [[ "$WANT_TROJAN" == true ]] && service_add trojan-go
 [[ "$WANT_GOST" == true ]] && service_add gost-warp
-compose pull
-compose up -d
+selected=()
+[[ "$WANT_XRAY" == true ]] && selected+=(xray)
+[[ "$WANT_HYSTERIA2" == true ]] && selected+=(hysteria2)
+[[ "$WANT_TROJAN" == true ]] && selected+=(trojan-go)
+[[ "$WANT_GOST" == true ]] && selected+=(gost-warp)
+compose pull "${selected[@]}"
+compose up -d --force-recreate "${selected[@]}"
 
 # --- node descriptor -------------------------------------------------------
 EXIT_IP="$(curl -s --max-time 10 https://ipinfo.io/ip || true)"
 [[ -n "$EXIT_IP" ]] || log_warn "could not determine the server public IP; descriptor exit_ip left empty"
-python3 - "$RUNTIME_DIR/node-$NAME.json" <<PY
-import json, os, sys
-env = {}
-with open("$ENV_FILE") as f:
-    for line in f:
-        line = line.strip()
-        if line and not line.startswith("#") and "=" in line:
-            k, v = line.split("=", 1)
-            env[k.strip()] = v.strip()
-want = {"xray": "$WANT_XRAY" == "true", "hysteria2": "$WANT_HYSTERIA2" == "true", "trojan": "$WANT_TROJAN" == "true", "gost": "$WANT_GOST" == "true"}
-d = {
-    "name": "$NAME", "region": "$REGION", "kind": "std",
-    "protocol": "vless", "host": "$HOST", "port": 443,
-    "uuid": env.get("VLESS_UUID", ""),
-    "reality_public_key": env.get("REALITY_PUBLIC_KEY", ""),
-    "reality_short_id": env.get("REALITY_SHORT_ID", ""),
-    "reality_server_name": env.get("REALITY_SERVER_NAME", ""),
-    "exit_ip": "$EXIT_IP",
-}
-if want["hysteria2"]:
-    d["hysteria2"] = {"port": int(env.get("HYSTERIA2_PORT", "443")), "password": env.get("HYSTERIA2_PASSWORD", "")}
-if want["trojan"]:
-    d["trojan_go"] = {"port": int(env.get("TROJAN_GO_PORT", "8443")), "password": env.get("TROJAN_GO_PASSWORD", ""), "ws_path": env.get("TROJAN_GO_WS_PATH", "")}
-if want["gost"]:
-    d["gost_warp"] = {"username": env.get("GOST_WARP_USERNAME", ""), "port": int(env.get("GOST_WARP_PORT", "2096")), "password": env.get("GOST_WARP_PASSWORD", ""), "ws_path": env.get("GOST_WARP_WS_PATH", "")}
-# Merge, don't clobber: a re-run with only some --flags selected must keep
-# the sections installed by earlier runs (they are not in this run's want).
-if os.path.exists(sys.argv[1]):
-    try:
-        with open(sys.argv[1]) as f:
-            old = json.load(f)
-    except (OSError, ValueError):
-        old = {}
-    for key in ("hysteria2", "trojan_go", "gost_warp"):
-        if key not in d and key in old:
-            d[key] = old[key]
-with open(sys.argv[1], "w") as f:
-    json.dump(d, f, indent=2)
-    f.write("\n")
-os.chmod(sys.argv[1], 0o600)
-PY
+python3 "$REPO_ROOT/lib/descriptor.py" "$ENV_FILE" "$RUNTIME_DIR/node-$NAME.json" \
+    "$NAME" "$REGION" "std" "$HOST" "$EXIT_IP"
 
 self_install
 log_info "proxy-plain installed: $NAME ($HOST). Descriptor: $RUNTIME_DIR/node-$NAME.json"

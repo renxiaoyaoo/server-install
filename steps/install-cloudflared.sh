@@ -17,13 +17,13 @@ while [[ $# -gt 0 ]]; do
 done
 [[ -n "$TOKEN" ]] || die "install cloudflared: pass --token or set CLOUDFLARED_TOKEN"
 
-ensure_docker
 ensure_runtime_dir
+ensure_docker
 env_set CLOUDFLARED_ENABLED "true"
 env_set CLOUDFLARED_TOKEN "$TOKEN"
 
 service_add cloudflared
-compose pull
+compose pull cloudflared
 compose up -d cloudflared
 
 self_install

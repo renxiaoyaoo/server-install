@@ -8,6 +8,8 @@ set -euo pipefail
 # shellcheck source=../lib/common.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/common.sh"
 
+assert_managed_layout
+
 if ! command -v warp-cli >/dev/null 2>&1; then
     [[ -f /etc/os-release ]] || die "Unsupported system: /etc/os-release not found"
     . /etc/os-release
@@ -24,9 +26,9 @@ if ! command -v warp-cli >/dev/null 2>&1; then
     sudo apt-get update && sudo apt-get install cloudflare-warp -y
 fi
 
-# Re-register cleanly (old registrations are removed first, as before).
-warp-cli registration delete 2>/dev/null || true
-warp-cli --accept-tos registration new
+if ! warp-cli registration show >/dev/null 2>&1; then
+    warp-cli --accept-tos registration new
+fi
 warp-cli mode proxy
 warp-cli proxy port 40000
 warp-cli connect

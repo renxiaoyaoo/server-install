@@ -1,68 +1,74 @@
 # server-install
 
-Ubuntu proxy-node installer. The repository contains no certificate, UUID,
-password, tunnel token, or ISP credential. Everything secret is generated
-on the server into `~/proxy-stack/.env` (600) and never committed.
+Install independent Ubuntu proxy components with Docker. Each step keeps its
+own state in `~/proxy-stack` and reuses existing credentials. Server addresses,
+certificate domains and subscription policy belong to your private instance.
 
-## Install
+## Install selected components
 
-Full install (old behavior, kept for rollback):
-
-```bash
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/renxiaoyaoo/server-install/dev/bootstrap.sh)"
-```
-
-Or install one step at a time, in any order, any subset:
+Clone the repository and run the CLI as the deploy user with sudo available.
+Python 3, Bash, OpenSSL, curl and Git are required. Docker is installed on demand.
 
 ```bash
-server-install install docker          # optional, advance; steps self-install Docker when missing
-server-install install cert --source origin
-server-install install proxy-plain --xray --hysteria2 --trojan-go
-server-install install egress-https --name jp-low --address <host> --port 7131
-server-install install egress-socks --name jp-high --address <host> --port 1337 --user <u> --pass <p>
-server-install publish jp-low jp-high   # from the Pi, after install
+./server-install install proxy-plain --xray --name jp-std \
+  --host proxy.example.com --reality-target your-tls13-target.example.net
+./server-install install cert --domain example.com
+./server-install install proxy-plain --hysteria2 --name jp-std
+./server-install install egress-socks --name jp-high \
+  --address socks.example.net --port 1080 --user example --pass example
+./server-install verify
+./server-install status
 ```
 
-## Steps
+Supply a real TLS 1.3 target suitable for your server; the example target is a
+placeholder. Its hostname, the public server host, and generated identity are
+saved locally. On a fresh egress-only server, pass `--host` and
+`--reality-target` to the egress command too. Keep real credentials out of shell
+history and shared logs.
 
-| Command | What it does |
+| Command | Behavior |
 |---|---|
-| `install cert` | Checks the certificate layout `$HOME/cert/<domain>/` (`.pem` + `.key`, dir 700, files 600). The cert itself comes from the private `generate-cert.sh` (Origin) or ACME (phase 2). |
-| `install docker` | Installs Docker (skips when present). |
-| `install proxy-plain` | Ordinary proxy: `--xray` (VLESS Reality, no cert needed), `--hysteria2`, `--trojan-go`, `--gost-warp`. Only selected components get containers and firewall ports. Hysteria2 / Trojan-Go / GOST-WARP need a cert first; GOST-WARP installs warp-cli when missing. |
-| `install egress-socks` / `install egress-https` | One residential egress line. Lines coexist by name; each gets its own outbound tag (= the name), VLESS client UUID, and Xray fragments. No ordinary proxy needed first: a lone line brings its own minimal Xray. |
-| `install egress-warp` | Installs warp-cli and connects it (SOCKS on 127.0.0.1:40000). Installed means Connected. |
-| `install cloudflared` | Optional Cloudflare Tunnel (token only in `.env`). |
-| `install all` | New step orchestration (docker, cert, egress-warp, proxy-plain --all; cloudflared only when its token is already set), not the old full install. The old full install is `bootstrap.sh`, kept for rollback. |
-| `remove egress --name N [--publish]` | Deletes one line server-side; `--publish` also withdraws it from sub. |
-| `publish <name...>` | From the Pi: fetches the node descriptors over SSH, writes the nodes into sub (`nodes.generated.js`), sets their secrets with wrangler, pushes; Cloudflare deploys the Worker. No `deploy` command exists. |
-| `verify [--only <a,b>] [--name <line>]` | Checks only installed/selected components. WARP is required only when warp-cli is installed. |
-| `status` | What is installed, read-only. |
+| `install docker` | Optional advance installation. |
+| `install cert --domain DOMAIN` | Validates an existing PEM certificate and matching key at `$HOME/cert/DOMAIN/DOMAIN.pem` and `.key`; does not issue certificates. |
+| `install proxy-plain` | Select `--xray`, `--hysteria2`, `--trojan-go`, `--gost-warp` or `--all`. Xray needs no certificate; TLS components do. |
+| `install egress-socks` / `install egress-https` | One named upstream, its own VLESS identity and routing fragments. An egress-only install supplies Xray itself. HTTPS defaults to TLS. |
+| `install egress-warp` | Optional host WARP SOCKS service. Existing registration is retained. |
+| `install cloudflared` | Optional tunnel; token supplied privately. |
+| `remove egress --name NAME` | Removes only that line; subscription removal is separate. |
+| `verify [--only COMPONENTS] [--name NAME]` | Checks installed services and each installed egress; selected missing services fail. Upstream probes are not end-to-end client acceptance. |
+| `publish ARGS...` | Runs the executable explicitly selected by `SERVER_INSTALL_PUBLISH_ADAPTER`. See [adapters](adapters/README.md). |
+| `status` | Reads installed state without changing it. |
 
-## Naming
+Xray includes persisted per-server fallback limits and host traffic accounting
+with vnStat. These are per-connection fallback limits, not a host-wide bandwidth
+cap. Target suitability and real client handshakes still require verification.
+Hysteria2 and Trojan-Go use ordinary datacenter egress; named SOCKS/HTTPS exits
+are selected by dedicated VLESS identities.
 
-One name runs through the installer, Xray, and sub: `<region>-<kind>[-<protocol>][-<n>]`
-(`jp-high`, `jp-low`, `us-low-socks`, `sg-low-https`, `tr-low`, `jp-std`).
-Multiple lines in the same region and kind are told apart by protocol
-first, by number only when the protocol matches. Changing the provider
-changes the parameters, never the name. Ordinary-proxy nodes in sub are
-`<std>-vless`, `<std>-hysteria2`, `<std>-trojan`.
+Names are stable instance identifiers such as `jp-high`, `jp-low-socks-1` and
+`jp-std`. Use distinct names for different servers in one subscription. Changing
+an upstream provider does not require changing its name. Descriptors contain
+credentials, use mode 600, and must stay private.
 
-## Layout on the server
+`PROXY_STACK_DIR` overrides the runtime directory. Managed configurations live
+under its `xray/`, `hysteria/` and `trojan-go/` subdirectories. Custom listener
+ports in `.env` are reflected in firewall rules and descriptors. Optional
+`HYSTERIA2_HOST`, `TROJAN_GO_HOST` and `GOST_WARP_HOST` override each protocol
+endpoint in descriptors, for deployments with distinct direct and CDN names.
 
-```text
-~/proxy-stack/
-├── .env                  # 600, per-step keys only
-├── compose.yml           # generated from the installed services
-├── server-install/       # installed copy of this CLI (also /usr/local/bin/server-install)
-├── xray/
-│   ├── config.json       # assembled: base identity + egress fragments
-│   ├── outbounds/<name>.json   # one outbound per egress line
-│   └── routing/<name>.json     # one routing rule per egress line
-├── hysteria/config.yaml
-├── trojan-go/config.json
-└── node-<name>.json      # node descriptor: the only thing publish reads
+`install all` and `bootstrap.sh` run the **new** orchestration. Set `SERVER_HOST`,
+`CERT_DOMAIN` and `REALITY_TARGET_HOST` first. They are not legacy rollback
+commands. Existing legacy stacks are rejected before modification: use the
+[parallel migration procedure](docs/migration.md).
+
+## Development
+
+```bash
+for f in server-install bootstrap.sh lib/*.sh steps/*.sh base/*.sh config/*.sh; do bash -n "$f" || exit; done
+python3 -m unittest discover -s tests -v
+python3 -m py_compile lib/*.py adapters/*.py
 ```
 
-Verify at any time with `server-install verify`. See the design doc for the
-full rationale, acceptance criteria, and the migration plan.
+CI also validates generated Compose and tests the assembled configuration with
+the pinned Xray binary. Verify actual client traffic on a disposable server
+before promoting a change to an existing deployment.
