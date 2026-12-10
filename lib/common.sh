@@ -189,8 +189,13 @@ ensure_sysctl_port() {
 xray_reassemble() {
     ensure_runtime_dir
     python3 "$REPO_ROOT/lib/xray-assemble.py" "$ENV_FILE" "$XRAY_DIR"
-    sudo chown 0:65532 "$XRAY_DIR" "$XRAY_DIR/config.json"
-    sudo chmod 750 "$XRAY_DIR"
+    # Only the config file is locked down. Do NOT chown/chmod $XRAY_DIR
+    # itself: the installer (ubuntu) must keep mkdir access to it for
+    # outbounds/routing, and the container runs as root so it reads the
+    # file regardless of directory ownership. (Fra-2 validation, #32:
+    # chown 0:65532 + chmod 750 on the directory broke install with
+    # "mkdir: Permission denied".)
+    sudo chown 0:65532 "$XRAY_DIR/config.json"
     sudo chmod 640 "$XRAY_DIR/config.json"
     chmod 600 "$XRAY_DIR"/outbounds/*.json "$XRAY_DIR"/routing/*.json 2>/dev/null || true
 }
