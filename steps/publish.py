@@ -297,16 +297,19 @@ def verify_subscription(titles, verify_url):
 
 
 def main(argv):
-    args = [a for a in argv[1:] if not a.startswith("--")]
-    opts = {}
-    i = 1
-    while i < len(argv):
-        if argv[i].startswith("--"):
-            key = argv[i][2:]
-            opts[key] = argv[i + 1] if i + 1 < len(argv) and not argv[i + 1].startswith("--") else "true"
-            i += 2 if opts[key] != "true" else 1
-        else:
-            i += 1
+    import argparse
+    parser = argparse.ArgumentParser(prog="server-install publish")
+    parser.add_argument("names", nargs="*")
+    parser.add_argument("--server", default="")
+    parser.add_argument("--sub-repo", default=None)
+    parser.add_argument("--remove", default=None)
+    parser.add_argument("--verify-url", default="")
+    parsed = parser.parse_args(argv[1:])
+    args = parsed.names
+    opts = {"server": parsed.server, "sub-repo": parsed.sub_repo,
+            "verify-url": parsed.verify_url}
+    if parsed.remove is not None:
+        opts["remove"] = parsed.remove
     sub_repo = opts.get("sub-repo") or os.environ.get(
         "SUB_REPO", "/home/pi/apps/network/homenet/sub")
     server = opts.get("server", "")

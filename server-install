@@ -11,7 +11,7 @@
 #   server-install install egress-https --name N --address H --port P [--user U --pass W]
 #   server-install install egress-warp                 # warp-cli outlet
 #   server-install install cloudflared [--token T]
-#   server-install install all                         # old full install, for rollback
+#   server-install install all                         # new step orchestration, NOT the old full install; the old full install is bootstrap.sh (kept for rollback)
 #   server-install remove egress --name N [--publish]
 #   server-install publish <name...> [--server <ssh-target>]
 #   server-install verify [--only <a,b>] [--name <line>]

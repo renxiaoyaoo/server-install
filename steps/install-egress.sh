@@ -63,11 +63,8 @@ env_set "EGRESS_${ENV_KEY}_TLS" "$TLS"
 python3 - "$NAME" "$PROTOCOL" "$ADDRESS" "$PORT" "$USERNAME" "$PASSWORD" "$TLS" "$XRAY_DIR" <<'PY'
 import json, os, sys
 name, protocol, address, port, user, password, tls, xray_dir = sys.argv[1:9]
-settings = {"address": address, "port": int(port)}
-if user:
-    settings["user"] = user
-if password:
-    settings["pass"] = password
+settings = {"servers": [{"address": address, "port": int(port),
+                         "users": [{"user": user, "pass": password}] if user else []}]}
 outbound = {"protocol": "socks" if protocol == "socks" else "http",
             "tag": name, "settings": settings}
 if tls == "true":
@@ -100,6 +97,7 @@ ensure_vnstat
 xray_reassemble
 if [[ "$XRAY_WAS_MISSING" == true ]]; then
     service_add xray
+    ufw_allow "443/tcp"  # the minimal Xray serves VLESS Reality on 443
     compose pull
     compose up -d xray
 else

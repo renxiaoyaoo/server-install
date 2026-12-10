@@ -4,10 +4,15 @@
 Usage: envfile.py get KEY FILE
        envfile.py set KEY VALUE FILE
        envfile.py del KEY FILE
+       envfile.py export FILE
 
 Values are written verbatim (no quoting, no shell expansion). A missing file
 is created with mode 600 on set. Existing keys keep their position; a new key
 is appended. Comments and blank lines are preserved.
+
+`export` prints `export KEY='value'` lines with shell-safe quoting, so a
+caller can `eval` them instead of sourcing the raw .env file (a sourced
+value containing $(...), backticks, or ; would be executed).
 """
 import os
 import sys
@@ -37,6 +42,26 @@ def find_key(lines, key):
 
 
 def main(argv):
+    if len(argv) < 3:
+        print(__doc__, file=sys.stderr)
+        return 2
+    if argv[1] == "export":
+        if len(argv) != 3:
+            print("export needs exactly one file", file=sys.stderr)
+            return 2
+        import shlex
+        out = []
+        for line in read_lines(argv[2]):
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            key = key.strip()
+            if not key:
+                continue
+            out.append(f"export {key}={shlex.quote(value.strip())}")
+        print("\n".join(out))
+        return 0
     if len(argv) < 4:
         print(__doc__, file=sys.stderr)
         return 2

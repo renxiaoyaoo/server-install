@@ -20,7 +20,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 ensure_runtime_dir
-set -a; . "$ENV_FILE"; set +a
+eval "$(python3 "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/envfile.py" export "$ENV_FILE")"
 
 want() {  # want xray -> 0 if xray is in the requested set
     local item

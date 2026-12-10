@@ -49,7 +49,7 @@ SERVER_HOST="$HOST"  # for server_host() in later steps of this run
 
 ensure_docker
 ensure_runtime_dir
-set -a; . "$ENV_FILE"; set +a
+eval "$(python3 "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/envfile.py" export "$ENV_FILE")"
 
 # --- certificate (only the components that terminate TLS need it) --------
 if [[ "$WANT_HYSTERIA2" == true || "$WANT_TROJAN" == true || "$WANT_GOST" == true ]]; then
@@ -88,7 +88,7 @@ if [[ "$WANT_GOST" == true ]]; then
     [[ -z "$(env_get GOST_WARP_PORT)" ]] && env_set GOST_WARP_PORT "2096"
     [[ -z "$(env_get GOST_WARP_WS_PATH)" ]] && env_set GOST_WARP_WS_PATH "/$(gen_hex 12)"
 fi
-set -a; . "$ENV_FILE"; set +a
+eval "$(python3 "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/envfile.py" export "$ENV_FILE")"
 
 # --- base infra this step needs -------------------------------------------
 if [[ "$WANT_XRAY" == true || "$WANT_HYSTERIA2" == true ]]; then
@@ -158,6 +158,17 @@ if want["trojan"]:
     d["trojan_go"] = {"port": int(env.get("TROJAN_GO_PORT", "8443")), "password": env.get("TROJAN_GO_PASSWORD", ""), "ws_path": env.get("TROJAN_GO_WS_PATH", "")}
 if want["gost"]:
     d["gost_warp"] = {"username": env.get("GOST_WARP_USERNAME", ""), "port": int(env.get("GOST_WARP_PORT", "2096")), "password": env.get("GOST_WARP_PASSWORD", ""), "ws_path": env.get("GOST_WARP_WS_PATH", "")}
+# Merge, don't clobber: a re-run with only some --flags selected must keep
+# the sections installed by earlier runs (they are not in this run's `want`).
+if os.path.exists(sys.argv[1]):
+    try:
+        with open(sys.argv[1]) as f:
+            old = json.load(f)
+    except (OSError, ValueError):
+        old = {}
+    for key in ("hysteria2", "trojan_go", "gost_warp"):
+        if key not in d and key in old:
+            d[key] = old[key]
 with open(sys.argv[1], "w") as f:
     json.dump(d, f, indent=2)
     f.write("\n")

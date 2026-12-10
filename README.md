@@ -33,7 +33,7 @@ server-install publish jp-low jp-high   # from the Pi, after install
 | `install egress-socks` / `install egress-https` | One residential egress line. Lines coexist by name; each gets its own outbound tag (= the name), VLESS client UUID, and Xray fragments. No ordinary proxy needed first: a lone line brings its own minimal Xray. |
 | `install egress-warp` | Installs warp-cli and connects it (SOCKS on 127.0.0.1:40000). Installed means Connected. |
 | `install cloudflared` | Optional Cloudflare Tunnel (token only in `.env`). |
-| `install all` | The old full install, for rollback. |
+| `install all` | New step orchestration (docker, cert, egress-warp, proxy-plain --all; cloudflared only when its token is already set), not the old full install. The old full install is `bootstrap.sh`, kept for rollback. |
 | `remove egress --name N [--publish]` | Deletes one line server-side; `--publish` also withdraws it from sub. |
 | `publish <name...>` | From the Pi: fetches the node descriptors over SSH, writes the nodes into sub (`nodes.generated.js`), sets their secrets with wrangler, pushes; Cloudflare deploys the Worker. No `deploy` command exists. |
 | `verify [--only <a,b>] [--name <line>]` | Checks only installed/selected components. WARP is required only when warp-cli is installed. |
