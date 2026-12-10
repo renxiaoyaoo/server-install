@@ -61,6 +61,42 @@ gen_password() { openssl rand -hex 24; }
 gen_hex()      { openssl rand -hex "${1:-12}"; }
 gen_short_id() { openssl rand -hex 8; }
 
+# --- REALITY fallback protection (design doc §1) ------------------------
+# A REALITY target that is a large public CDN (or another hot site) lets
+# anyone burn the server's bandwidth through the unauthenticated fallback,
+# and that traffic never shows up in the Xray panel. Two rules:
+#   1. never default to a banned domain; the installer picks a cold target
+#      at random (verified 2026-12-10: TLS 1.3, no Cloudflare / Akamai /
+#      Fastly / CloudFront / Google fronting) and logs the choice;
+#   2. always rate-limit the fallback (see gen_fallback_limits below).
+# An explicitly passed --reality-target is still checked against the ban.
+REALITY_BANNED_DOMAINS="cloudflare.com akamai.com akamaihd.net akamaized.net fastly.net cloudfront.net amazonaws.com microsoft.com apple.com nvidia.com google.com gstatic.com"
+# Cold candidates, verified 2026-12-10 (TLS 1.3, self-hosted, no big-CDN
+# headers). Do not extend this list without re-verifying the same way.
+REALITY_COLD_TARGETS="www.gnu.org www.debian.org www.openbsd.org"
+
+# reality_target_banned <domain> -> 0 if the domain is (a subdomain of) a
+# banned domain, 1 otherwise. "www.cloudflare.com" and "cloudflare.com"
+# both match; "notcloudflare.com" does not.
+reality_target_banned() {
+    local domain="${1%%:*}" banned
+    domain="$(printf '%s' "$domain" | tr '[:upper:]' '[:lower:]')"
+    for banned in $REALITY_BANNED_DOMAINS; do
+        [[ "$domain" == "$banned" || "$domain" == *".$banned" ]] && return 0
+    done
+    return 1
+}
+
+# Randomized REALITY fallback limits, anchored to the 0号 live values
+# (2026-12-10, verified: upload 7689 B/s, download 11337 B/s, burst = 2x
+# base, afterBytes 0; at 11 KB/s download, stealing 500 GB takes ~520 days).
+# Prints "UP_BPS UP_BURST DOWN_BPS DOWN_BURST". Fixed values are a
+# detectable fingerprint (upstream warns), so every install rolls its own
+# values in a narrow band around the 0号 anchor; never 0.
+gen_fallback_limits() {
+    python3 -c 'import random; r = random.SystemRandom(); up = r.randint(7168, 8192); down = r.randint(10240, 12288); print(up, up * 2, down, down * 2)'
+}
+
 # Generate a Reality keypair with the Xray image. Prints "PRIVATE PUBLIC".
 gen_reality_keys() {
     local output private public
@@ -84,9 +120,58 @@ ensure_reality_identity() {
         env_set REALITY_PRIVATE_KEY "$private"
         env_set REALITY_PUBLIC_KEY "$public"
     fi
-    if [[ -z "$(env_get REALITY_SERVER_NAME)" ]]; then env_set REALITY_SERVER_NAME "www.cloudflare.com"; fi
-    if [[ -z "$(env_get REALITY_TARGET)" ]]; then env_set REALITY_TARGET "www.cloudflare.com:443"; fi
+    # Target / SNI: never default to a banned domain. If neither is set,
+    # pick a cold candidate at random and log it; a pre-set value is kept
+    # as-is (generate-once-reuse) and is caught by verify instead.
+    if [[ -z "$(env_get REALITY_SERVER_NAME)" && -z "$(env_get REALITY_TARGET)" ]]; then
+        local pick
+        pick="$(printf '%s\n' $REALITY_COLD_TARGETS | shuf -n 1)"
+        env_set REALITY_SERVER_NAME "$pick"
+        env_set REALITY_TARGET "$pick:443"
+        log_info "Reality target picked (cold, randomized): $pick"
+    elif [[ -z "$(env_get REALITY_SERVER_NAME)" ]]; then
+        env_set REALITY_SERVER_NAME "$(env_get REALITY_TARGET | sed 's/:[0-9]*$//')"
+    elif [[ -z "$(env_get REALITY_TARGET)" ]]; then
+        env_set REALITY_TARGET "$(env_get REALITY_SERVER_NAME):443"
+    fi
+    # Fallback limits: generate once per install, reuse afterwards.
+    if [[ -z "$(env_get REALITY_LIMIT_FALLBACK_UPLOAD_BPS)" || -z "$(env_get REALITY_LIMIT_FALLBACK_UPLOAD_BURST)" || -z "$(env_get REALITY_LIMIT_FALLBACK_DOWNLOAD_BPS)" || -z "$(env_get REALITY_LIMIT_FALLBACK_DOWNLOAD_BURST)" ]]; then
+        local up up_burst down down_burst
+        read -r up up_burst down down_burst <<< "$(gen_fallback_limits)"
+        env_set REALITY_LIMIT_FALLBACK_UPLOAD_BPS "$up"
+        env_set REALITY_LIMIT_FALLBACK_UPLOAD_BURST "$up_burst"
+        env_set REALITY_LIMIT_FALLBACK_DOWNLOAD_BPS "$down"
+        env_set REALITY_LIMIT_FALLBACK_DOWNLOAD_BURST "$down_burst"
+        log_info "Reality fallback limits set: upload ${up} B/s (burst ${up_burst}), download ${down} B/s (burst ${down_burst})"
+    fi
     if [[ -z "$(env_get VLESS_REALITY_PORT)" ]]; then env_set VLESS_REALITY_PORT "443"; fi
+}
+
+# --- traffic monitoring (REALITY fallback protection, design doc §1) -----
+# Install vnstat on the host (sudo apt, the fifth sudo use) and record the
+# current cumulative totals as the baseline in $RUNTIME_DIR. The Xray panel
+# never sees fallback traffic, so without this there is no way to tell the
+# vendor's numbers from the panel's. Idempotent: a second run only refreshes
+# the baseline file.
+ensure_vnstat() {
+    if ! command -v vnstat >/dev/null 2>&1; then
+        log_info "vnstat not found, installing it (sudo)..."
+        sudo apt-get update && sudo apt-get install -y vnstat
+    fi
+    if command -v systemctl >/dev/null 2>&1; then
+        sudo systemctl enable --now vnstat 2>/dev/null || true
+    fi
+    local iface
+    iface="$(ip route 2>/dev/null | awk '/^default/ {print $5; exit}')"
+    [[ -n "$iface" ]] || die "cannot determine the main network interface (no default route)"
+    sudo vnstat -u -i "$iface" 2>/dev/null || true
+    {
+        printf '# vnstat baseline, recorded %s (interface %s)\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$iface"
+        ip -s link show "$iface" 2>/dev/null || true
+        vnstat -i "$iface" 2>/dev/null || true
+    } > "$RUNTIME_DIR/vnstat-baseline.txt"
+    chmod 600 "$RUNTIME_DIR/vnstat-baseline.txt"
+    log_info "vnstat monitoring $iface; baseline in $RUNTIME_DIR/vnstat-baseline.txt"
 }
 
 # --- docker ---------------------------------------------------------------

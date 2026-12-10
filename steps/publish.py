@@ -128,7 +128,12 @@ def entries_for(descriptor):
     region = descriptor.get("region", "")
     kind = descriptor.get("kind", "")
     host = descriptor["host"]
-    server_name = descriptor.get("reality_server_name", "www.cloudflare.com")
+    server_name = descriptor.get("reality_server_name", "")
+    if not server_name:
+        raise SystemExit(
+            f"descriptor for '{name}' has no reality_server_name; "
+            f"re-run the install step so it records the Reality target "
+            f"(never defaulted to a banned domain)")
     entries, secrets = [], {}
     if kind == "std":
         std = snake(name)

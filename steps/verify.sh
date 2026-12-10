@@ -60,6 +60,39 @@ INSTALLED=" $(env_get PROXY_SERVICES) "
 if want xray && [[ "$INSTALLED" == *" xray "* ]]; then
     check_container xray
     check_listener tcp "${VLESS_REALITY_PORT:-443}"
+    # REALITY fallback protection (design doc §1/§5): limits present and
+    # non-zero, Target/SNI not a banned domain, vnstat working.
+    REALITY_BANNED_DOMAINS="$REALITY_BANNED_DOMAINS" python3 - "$XRAY_DIR/config.json" <<'PY'
+import json, os, sys
+cfg = json.load(open(sys.argv[1]))
+rs = cfg["inbounds"][0]["streamSettings"]["realitySettings"]
+for side in ("limitFallbackUpload", "limitFallbackDownload"):
+    lim = rs.get(side)
+    if not lim:
+        raise SystemExit(f"REALITY {side} missing from config")
+    for key in ("bytesPerSec", "burstBytesPerSec"):
+        if not isinstance(lim.get(key), int) or lim[key] <= 0:
+            raise SystemExit(f"REALITY {side}.{key} must be a positive integer, got {lim.get(key)!r}")
+    if lim.get("afterBytes", 0) != 0:
+        raise SystemExit(f"REALITY {side}.afterBytes must be 0, got {lim.get('afterBytes')!r}")
+banned = os.environ.get("REALITY_BANNED_DOMAINS", "").split()
+def is_banned(host):
+    host = host.split(":")[0].lower()
+    return any(host == b or host.endswith("." + b) for b in banned)
+names = [rs.get("target", "")] + list(rs.get("serverNames", []))
+bad = [n for n in names if n and is_banned(n)]
+if bad:
+    raise SystemExit(f"banned Reality target/serverName: {bad}")
+print("OK: Reality fallback limits set, target not banned")
+PY
+    command -v vnstat >/dev/null || die "vnstat is not installed"
+    VNSTAT_IFACE="$(ip route 2>/dev/null | awk '/^default/ {print $5; exit}')"
+    [[ -n "$VNSTAT_IFACE" ]] || die "cannot determine the main network interface (no default route)"
+    vnstat -d -i "$VNSTAT_IFACE" >/dev/null 2>&1 \
+        || die "vnstat -d -i $VNSTAT_IFACE produced no output"
+    [[ -f "$RUNTIME_DIR/vnstat-baseline.txt" ]] \
+        || die "vnstat baseline file missing: $RUNTIME_DIR/vnstat-baseline.txt"
+    log_info "OK: vnstat -d -i $VNSTAT_IFACE works, baseline recorded"
 fi
 if want hysteria2 && [[ "$INSTALLED" == *" hysteria2 "* ]]; then
     check_container hysteria2

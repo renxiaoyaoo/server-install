@@ -5,19 +5,26 @@
 #
 #   server-install install proxy-plain [--xray] [--hysteria2] [--trojan-go] [--gost-warp]
 #       [--name <std-name>] [--host <public-host>] [--region <code>]
+#       [--reality-target <domain>]
 #
 # Xray (VLESS Reality) needs no certificate. Hysteria2 / Trojan-Go /
 # GOST-WARP need one: run `install cert` first. GOST-WARP also needs the
 # WARP outlet: warp-cli is installed automatically when it is missing.
 # Hysteria2 / Trojan-Go run as datacenter exit in this phase; they have no
 # residential-egress selection (see the design doc).
+#
+# REALITY fallback protection (design doc §1): --xray always writes the
+# randomized fallback limits into realitySettings, never defaults the
+# Target to a large public CDN (a cold target is picked at random and
+# logged), and installs vnstat with a baseline. --reality-target lets the
+# operator pick the cold domain explicitly; a banned domain is refused.
 set -euo pipefail
 
 # shellcheck source=../lib/common.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/common.sh"
 
 WANT_XRAY=false WANT_HYSTERIA2=false WANT_TROJAN=false WANT_GOST=false
-NAME="" HOST="" REGION=""
+NAME="" HOST="" REGION="" REALITY_TARGET_OPT=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --xray) WANT_XRAY=true; shift ;;
@@ -28,6 +35,7 @@ while [[ $# -gt 0 ]]; do
         --name) NAME="$2"; shift 2 ;;
         --host) HOST="$2"; shift 2 ;;
         --region) REGION="$2"; shift 2 ;;
+        --reality-target) REALITY_TARGET_OPT="$2"; shift 2 ;;
         *) die "install proxy-plain: unknown option $1" ;;
     esac
 done
@@ -51,6 +59,13 @@ fi
 
 # --- per-component keys (generate once, reuse) ---------------------------
 if [[ "$WANT_XRAY" == true ]]; then
+    if [[ -n "$REALITY_TARGET_OPT" ]]; then
+        reality_target_banned "$REALITY_TARGET_OPT" \
+            && die "reality target '$REALITY_TARGET_OPT' is a banned domain (large public CDN or hot site); pick a cold domain"
+        env_set REALITY_SERVER_NAME "$REALITY_TARGET_OPT"
+        env_set REALITY_TARGET "$REALITY_TARGET_OPT:443"
+        log_info "Reality target set explicitly: $REALITY_TARGET_OPT"
+    fi
     ensure_reality_identity
     [[ -z "$(env_get XRAY_CONFIG_PATH)" ]] && env_set XRAY_CONFIG_PATH "$RUNTIME_DIR/xray"
 fi
@@ -78,6 +93,9 @@ set -a; . "$ENV_FILE"; set +a
 # --- base infra this step needs -------------------------------------------
 if [[ "$WANT_XRAY" == true || "$WANT_HYSTERIA2" == true ]]; then
     ensure_sysctl_port  # bind 443 without root
+fi
+if [[ "$WANT_XRAY" == true ]]; then
+    ensure_vnstat  # traffic monitoring for the REALITY fallback protection
 fi
 if [[ "$WANT_TROJAN" == true ]]; then
     bash "$REPO_ROOT/base/nginx-install.sh"  # loopback fallback only for Trojan-Go
@@ -131,7 +149,7 @@ d = {
     "uuid": env.get("VLESS_UUID", ""),
     "reality_public_key": env.get("REALITY_PUBLIC_KEY", ""),
     "reality_short_id": env.get("REALITY_SHORT_ID", ""),
-    "reality_server_name": env.get("REALITY_SERVER_NAME", "www.cloudflare.com"),
+    "reality_server_name": env.get("REALITY_SERVER_NAME", ""),
     "exit_ip": "$EXIT_IP",
 }
 if want["hysteria2"]:

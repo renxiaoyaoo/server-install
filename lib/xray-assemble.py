@@ -15,7 +15,9 @@ Base (always present):
     VLESS_UUID plus one client per EGRESS_<NAME>_UUID in the .env
     (email = the line name, flow xtls-rprx-vision)
   - outbounds direct + block
-  - sniffing on, Reality target/serverNames/shortIds from the .env
+  - sniffing on, Reality target/serverNames/shortIds from the .env, plus
+    the randomized fallback rate limits (limitFallbackUpload/Download,
+    non-zero by construction; see lib/common.sh gen_fallback_limits)
 
 Fragments (one file per line, added by install-egress, removed by
 remove-egress):
@@ -46,6 +48,17 @@ def required(env, name):
     if not value:
         raise SystemExit(f"missing required variable: {name}")
     return value
+
+
+def required_positive_int(env, name):
+    value = required(env, name)
+    try:
+        number = int(value)
+    except ValueError:
+        raise SystemExit(f"{name} must be an integer, got: {value!r}")
+    if number <= 0:
+        raise SystemExit(f"{name} must be > 0 (0 disables the limit): {value}")
+    return number
 
 
 def main(argv):
@@ -108,6 +121,20 @@ def main(argv):
                     "serverNames": [required(env, "REALITY_SERVER_NAME")],
                     "privateKey": required(env, "REALITY_PRIVATE_KEY"),
                     "shortIds": [required(env, "REALITY_SHORT_ID")],
+                    # Fallback rate limits (design doc §1): every install
+                    # rolls its own values (see gen_fallback_limits in
+                    # lib/common.sh); 0 would disable the limit and is
+                    # refused by required_positive_int below.
+                    "limitFallbackUpload": {
+                        "afterBytes": 0,
+                        "bytesPerSec": required_positive_int(env, "REALITY_LIMIT_FALLBACK_UPLOAD_BPS"),
+                        "burstBytesPerSec": required_positive_int(env, "REALITY_LIMIT_FALLBACK_UPLOAD_BURST"),
+                    },
+                    "limitFallbackDownload": {
+                        "afterBytes": 0,
+                        "bytesPerSec": required_positive_int(env, "REALITY_LIMIT_FALLBACK_DOWNLOAD_BPS"),
+                        "burstBytesPerSec": required_positive_int(env, "REALITY_LIMIT_FALLBACK_DOWNLOAD_BURST"),
+                    },
                 },
             },
             "sniffing": {

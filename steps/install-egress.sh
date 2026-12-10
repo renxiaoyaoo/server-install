@@ -93,6 +93,10 @@ if ! echo " $(env_get PROXY_SERVICES) " | grep -qw xray; then
     ensure_sysctl_port
 fi
 
+# Fill in any missing Reality identity keys (fallback limits included) so
+# a legacy Xray without them still assembles, then monitor traffic.
+ensure_reality_identity
+ensure_vnstat
 xray_reassemble
 if [[ "$XRAY_WAS_MISSING" == true ]]; then
     service_add xray
@@ -130,7 +134,7 @@ d = {
     "uuid": env.get("EGRESS_${ENV_KEY}_UUID", ""),
     "reality_public_key": env.get("REALITY_PUBLIC_KEY", ""),
     "reality_short_id": env.get("REALITY_SHORT_ID", ""),
-    "reality_server_name": env.get("REALITY_SERVER_NAME", "www.cloudflare.com"),
+    "reality_server_name": env.get("REALITY_SERVER_NAME", ""),
     "exit_ip": "$EXIT_IP",
     "upstream": {"protocol": "$PROTOCOL", "address": "$ADDRESS",
                  "port": int("$PORT"), "tls": "$TLS" == "true"},

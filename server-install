@@ -6,6 +6,7 @@
 #   server-install install docker                      # optional, advance
 #   server-install install cert [--domain D] [--source origin|acme]
 #   server-install install proxy-plain [--xray] [--hysteria2] [--trojan-go] [--gost-warp]
+#       [--reality-target <domain>]   # Xray: explicit cold Reality target (banned domains refused)
 #   server-install install egress-socks --name N --address H --port P [--user U --pass W]
 #   server-install install egress-https --name N --address H --port P [--user U --pass W]
 #   server-install install egress-warp                 # warp-cli outlet
