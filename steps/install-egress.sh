@@ -90,10 +90,9 @@ if ! echo " $(env_get PROXY_SERVICES) " | grep -qw xray; then
     ensure_sysctl_port
 fi
 
-# Fill in any missing Reality identity keys (fallback limits included) so
-# a legacy Xray without them still assembles, then monitor traffic.
+# Fill in any missing Reality identity keys so a legacy Xray without
+# them still assembles.
 ensure_reality_identity
-ensure_vnstat
 xray_reassemble
 if [[ "$XRAY_WAS_MISSING" == true ]]; then
     service_add xray

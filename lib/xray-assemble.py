@@ -16,8 +16,8 @@ Base (always present):
     (email = the line name, flow xtls-rprx-vision)
   - outbounds direct + block
   - sniffing on, Reality target/serverNames/shortIds from the .env, plus
-    the randomized fallback rate limits (limitFallbackUpload/Download,
-    non-zero by construction; see lib/common.sh gen_fallback_limits)
+    the fixed fallback rate limits (limitFallbackUpload/Download,
+    FALLBACK_LIMIT_* below)
 
 Fragments (one file per line, added by install-egress, removed by
 remove-egress):
@@ -50,15 +50,15 @@ def required(env, name):
     return value
 
 
-def required_positive_int(env, name):
-    value = required(env, name)
-    try:
-        number = int(value)
-    except ValueError:
-        raise SystemExit(f"{name} must be an integer, got: {value!r}")
-    if number <= 0:
-        raise SystemExit(f"{name} must be > 0 (0 disables the limit): {value}")
-    return number
+# REALITY fallback rate limits (design doc §1): one fixed conservative
+# set, anchored to the 0号 live values (2026-12-10, verified: upload
+# 7689 B/s, download 11337 B/s, burst = 2x base, afterBytes 0; at
+# 11 KB/s download, stealing 500 GB takes ~520 days). No randomization,
+# no per-install values, no .env keys.
+FALLBACK_LIMIT_UPLOAD_BPS = 7689
+FALLBACK_LIMIT_UPLOAD_BURST = 15378
+FALLBACK_LIMIT_DOWNLOAD_BPS = 11337
+FALLBACK_LIMIT_DOWNLOAD_BURST = 22674
 
 
 def main(argv):
@@ -121,19 +121,17 @@ def main(argv):
                     "serverNames": [required(env, "REALITY_SERVER_NAME")],
                     "privateKey": required(env, "REALITY_PRIVATE_KEY"),
                     "shortIds": [required(env, "REALITY_SHORT_ID")],
-                    # Fallback rate limits (design doc §1): every install
-                    # rolls its own values (see gen_fallback_limits in
-                    # lib/common.sh); 0 would disable the limit and is
-                    # refused by required_positive_int below.
+                    # Fallback rate limits (design doc §1): fixed
+                    # conservative defaults (FALLBACK_LIMIT_* above).
                     "limitFallbackUpload": {
                         "afterBytes": 0,
-                        "bytesPerSec": required_positive_int(env, "REALITY_LIMIT_FALLBACK_UPLOAD_BPS"),
-                        "burstBytesPerSec": required_positive_int(env, "REALITY_LIMIT_FALLBACK_UPLOAD_BURST"),
+                        "bytesPerSec": FALLBACK_LIMIT_UPLOAD_BPS,
+                        "burstBytesPerSec": FALLBACK_LIMIT_UPLOAD_BURST,
                     },
                     "limitFallbackDownload": {
                         "afterBytes": 0,
-                        "bytesPerSec": required_positive_int(env, "REALITY_LIMIT_FALLBACK_DOWNLOAD_BPS"),
-                        "burstBytesPerSec": required_positive_int(env, "REALITY_LIMIT_FALLBACK_DOWNLOAD_BURST"),
+                        "bytesPerSec": FALLBACK_LIMIT_DOWNLOAD_BPS,
+                        "burstBytesPerSec": FALLBACK_LIMIT_DOWNLOAD_BURST,
                     },
                 },
             },

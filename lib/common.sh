@@ -68,7 +68,8 @@ gen_short_id() { openssl rand -hex 8; }
 #   1. never default to a banned domain; the installer picks a cold target
 #      at random (verified 2026-12-10: TLS 1.3, no Cloudflare / Akamai /
 #      Fastly / CloudFront / Google fronting) and logs the choice;
-#   2. always rate-limit the fallback (see gen_fallback_limits below).
+#   2. always rate-limit the fallback (one fixed conservative set; see
+#      lib/xray-assemble.py FALLBACK_LIMIT_*).
 # An explicitly passed --reality-target is still checked against the ban.
 REALITY_BANNED_DOMAINS="cloudflare.com akamai.com akamaihd.net akamaized.net fastly.net cloudfront.net amazonaws.com microsoft.com apple.com nvidia.com google.com gstatic.com"
 # Cold candidates, verified 2026-12-10 (TLS 1.3, self-hosted, no big-CDN
@@ -87,15 +88,10 @@ reality_target_banned() {
     return 1
 }
 
-# Randomized REALITY fallback limits, anchored to the 0号 live values
-# (2026-12-10, verified: upload 7689 B/s, download 11337 B/s, burst = 2x
-# base, afterBytes 0; at 11 KB/s download, stealing 500 GB takes ~520 days).
-# Prints "UP_BPS UP_BURST DOWN_BPS DOWN_BURST". Fixed values are a
-# detectable fingerprint (upstream warns), so every install rolls its own
-# values in a narrow band around the 0号 anchor; never 0.
-gen_fallback_limits() {
-    python3 -c 'import random; r = random.SystemRandom(); up = r.randint(7168, 8192); down = r.randint(10240, 12288); print(up, up * 2, down, down * 2)'
-}
+# REALITY fallback limits are one fixed conservative set, defined in
+# lib/xray-assemble.py (FALLBACK_LIMIT_*, anchored to the 0号 live values:
+# upload 7689 B/s, download 11337 B/s, burst = 2x base, afterBytes 0).
+# No randomization, no per-install values, no .env keys.
 
 # Generate a Reality keypair with the Xray image. Prints "PRIVATE PUBLIC".
 gen_reality_keys() {
@@ -134,44 +130,7 @@ ensure_reality_identity() {
     elif [[ -z "$(env_get REALITY_TARGET)" ]]; then
         env_set REALITY_TARGET "$(env_get REALITY_SERVER_NAME):443"
     fi
-    # Fallback limits: generate once per install, reuse afterwards.
-    if [[ -z "$(env_get REALITY_LIMIT_FALLBACK_UPLOAD_BPS)" || -z "$(env_get REALITY_LIMIT_FALLBACK_UPLOAD_BURST)" || -z "$(env_get REALITY_LIMIT_FALLBACK_DOWNLOAD_BPS)" || -z "$(env_get REALITY_LIMIT_FALLBACK_DOWNLOAD_BURST)" ]]; then
-        local up up_burst down down_burst
-        read -r up up_burst down down_burst <<< "$(gen_fallback_limits)"
-        env_set REALITY_LIMIT_FALLBACK_UPLOAD_BPS "$up"
-        env_set REALITY_LIMIT_FALLBACK_UPLOAD_BURST "$up_burst"
-        env_set REALITY_LIMIT_FALLBACK_DOWNLOAD_BPS "$down"
-        env_set REALITY_LIMIT_FALLBACK_DOWNLOAD_BURST "$down_burst"
-        log_info "Reality fallback limits set: upload ${up} B/s (burst ${up_burst}), download ${down} B/s (burst ${down_burst})"
-    fi
     if [[ -z "$(env_get VLESS_REALITY_PORT)" ]]; then env_set VLESS_REALITY_PORT "443"; fi
-}
-
-# --- traffic monitoring (REALITY fallback protection, design doc §1) -----
-# Install vnstat on the host (sudo apt, the fifth sudo use) and record the
-# current cumulative totals as the baseline in $RUNTIME_DIR. The Xray panel
-# never sees fallback traffic, so without this there is no way to tell the
-# vendor's numbers from the panel's. Idempotent: a second run only refreshes
-# the baseline file.
-ensure_vnstat() {
-    if ! command -v vnstat >/dev/null 2>&1; then
-        log_info "vnstat not found, installing it (sudo)..."
-        sudo apt-get update && sudo apt-get install -y vnstat
-    fi
-    if command -v systemctl >/dev/null 2>&1; then
-        sudo systemctl enable --now vnstat 2>/dev/null || true
-    fi
-    local iface
-    iface="$(ip route 2>/dev/null | awk '/^default/ {print $5; exit}')"
-    [[ -n "$iface" ]] || die "cannot determine the main network interface (no default route)"
-    sudo vnstat -u -i "$iface" 2>/dev/null || true
-    {
-        printf '# vnstat baseline, recorded %s (interface %s)\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$iface"
-        ip -s link show "$iface" 2>/dev/null || true
-        vnstat -i "$iface" 2>/dev/null || true
-    } > "$RUNTIME_DIR/vnstat-baseline.txt"
-    chmod 600 "$RUNTIME_DIR/vnstat-baseline.txt"
-    log_info "vnstat monitoring $iface; baseline in $RUNTIME_DIR/vnstat-baseline.txt"
 }
 
 # --- docker ---------------------------------------------------------------

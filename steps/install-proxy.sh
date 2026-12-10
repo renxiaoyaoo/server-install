@@ -14,10 +14,10 @@
 # residential-egress selection (see the design doc).
 #
 # REALITY fallback protection (design doc §1): --xray always writes the
-# randomized fallback limits into realitySettings, never defaults the
+# fixed fallback limits into realitySettings, never defaults the
 # Target to a large public CDN (a cold target is picked at random and
-# logged), and installs vnstat with a baseline. --reality-target lets the
-# operator pick the cold domain explicitly; a banned domain is refused.
+# logged). --reality-target lets the operator pick the cold domain
+# explicitly; a banned domain is refused.
 set -euo pipefail
 
 # shellcheck source=../lib/common.sh
@@ -93,9 +93,6 @@ eval "$(python3 "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/envfile.py
 # --- base infra this step needs -------------------------------------------
 if [[ "$WANT_XRAY" == true || "$WANT_HYSTERIA2" == true ]]; then
     ensure_sysctl_port  # bind 443 without root
-fi
-if [[ "$WANT_XRAY" == true ]]; then
-    ensure_vnstat  # traffic monitoring for the REALITY fallback protection
 fi
 if [[ "$WANT_TROJAN" == true ]]; then
     bash "$REPO_ROOT/base/nginx-install.sh"  # loopback fallback only for Trojan-Go
