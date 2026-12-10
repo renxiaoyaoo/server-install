@@ -156,7 +156,7 @@ if want["trojan"]:
 if want["gost"]:
     d["gost_warp"] = {"username": env.get("GOST_WARP_USERNAME", ""), "port": int(env.get("GOST_WARP_PORT", "2096")), "password": env.get("GOST_WARP_PASSWORD", ""), "ws_path": env.get("GOST_WARP_WS_PATH", "")}
 # Merge, don't clobber: a re-run with only some --flags selected must keep
-# the sections installed by earlier runs (they are not in this run's `want`).
+# the sections installed by earlier runs (they are not in this run's want).
 if os.path.exists(sys.argv[1]):
     try:
         with open(sys.argv[1]) as f:
