@@ -1,4 +1,4 @@
-services:
+# service: cloudflared
   cloudflared:
     # The token is stored only in the private runtime .env.
     image: cloudflare/cloudflared:latest

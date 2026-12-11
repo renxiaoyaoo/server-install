@@ -1,0 +1,16 @@
+# service: trojan-go
+  trojan-go:
+    # referrer: https://hub.docker.com/r/teddysun/trojan
+    # referrer: https://github.com/Jrohy/trojan
+    image: teddysun/trojan-go:latest
+    container_name: trojan-go
+    network_mode: host
+    restart: unless-stopped
+    volumes:
+      - ${CERT_DIR}:${CERT_DIR}:ro
+      - ${TROJAN_GO_CONFIG_PATH}:${TROJAN_GO_CONFIG_PATH}:ro
+    healthcheck:
+      test: ["CMD", "/usr/bin/trojan-go", "-version"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
