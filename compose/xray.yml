@@ -1,0 +1,18 @@
+# service: xray
+  xray:
+    # referrer: https://github.com/XTLS/Xray-core
+    # referrer: https://xtls.github.io/en/config/inbounds/vless.html
+    # referrer: https://xtls.github.io/en/config/transport.html
+    # Xray 26.9.8+ rejects the Reality ClientHello used by current Mihomo clients.
+    image: ghcr.io/xtls/xray-core:26.3.27
+    container_name: xray
+    network_mode: host
+    restart: unless-stopped
+    volumes:
+      - ${XRAY_CONFIG_PATH}:${XRAY_CONFIG_PATH}:ro
+    command: run -config ${XRAY_CONFIG_PATH}/config.json
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/xray", "run", "-test", "-config", "${XRAY_CONFIG_PATH}/config.json"]
+      interval: 30s
+      timeout: 10s
+      retries: 3

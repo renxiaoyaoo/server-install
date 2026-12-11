@@ -10,10 +10,45 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - name: Check shell syntax
-        run: bash -n bootstrap.sh generate-env.sh verify.sh base/*.sh config/*.sh docker-compose/*.sh
-      - name: Validate Compose templates
+        run: for f in server-install bootstrap.sh lib/*.sh steps/*.sh base/*.sh config/*.sh; do bash -n "$f" || exit; done
+      - name: Check Python syntax
+        run: python3 -m py_compile lib/*.py adapters/*.py
+      - name: Regression tests
+        run: python3 -m unittest discover -s tests -v
+      - name: Validate generated Compose file
         run: |
-          docker compose -f docker-compose/docker-compose.yml config --no-interpolate >/dev/null
-          docker compose -f cloudflared/docker-compose.yml config --no-interpolate >/dev/null
+          python3 lib/compose-gen.py compose /tmp/compose.yml xray hysteria2 trojan-go gost-warp cloudflared
+          docker compose -f /tmp/compose.yml config --no-interpolate >/dev/null
+      - name: Smoke-test Xray assembly with dummy values
+        run: |
+          mkdir -p /tmp/xray-test/xray/outbounds /tmp/xray-test/xray/routing
+          cat > /tmp/xray-test/.env <<'EOF'
+          VLESS_UUID=00000000-0000-4000-8000-000000000000
+          VLESS_REALITY_PORT=443
+          REALITY_PRIVATE_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+          REALITY_PUBLIC_KEY=BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB
+          REALITY_SHORT_ID=0123456789abcdef
+          REALITY_SERVER_NAME=www.cloudflare.com
+          REALITY_TARGET=www.cloudflare.com:443
+          REALITY_FALLBACK_UPLOAD_BPS=8000
+          REALITY_FALLBACK_DOWNLOAD_BPS=12000
+          EGRESS_JP_LOW_UUID=11111111-1111-4111-8111-111111111111
+          EOF
+          cat > /tmp/xray-test/xray/outbounds/jp-low.json <<'EOF'
+          {"protocol": "http", "tag": "jp-low", "settings": {"servers": [{"address": "example.com", "port": 7131, "users": []}]}}
+          EOF
+          cat > /tmp/xray-test/xray/routing/jp-low.json <<'EOF'
+          {"type": "field", "user": ["jp-low"], "outboundTag": "jp-low", "ruleTag": "jp-low"}
+          EOF
+          python3 lib/xray-assemble.py /tmp/xray-test/.env /tmp/xray-test/xray
+          python3 -m json.tool /tmp/xray-test/xray/config.json >/dev/null
+      - name: Validate assembled config with pinned Xray binary
+        run: |
+          XRAY_VERSION=26.3.27
+          curl -fsSL -o /tmp/xray.zip "https://github.com/XTLS/Xray-core/releases/download/v${XRAY_VERSION}/Xray-linux-64.zip"
+          unzip -o -q /tmp/xray.zip -d /tmp/xray-bin xray
+          chmod +x /tmp/xray-bin/xray
+          /tmp/xray-bin/xray version
+          /tmp/xray-bin/xray run -test -config /tmp/xray-test/xray/config.json
       - name: Check whitespace
         run: git diff --check HEAD^ HEAD || git diff --check

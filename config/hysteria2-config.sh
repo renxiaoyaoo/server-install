@@ -1,9 +1,14 @@
 #!/bin/bash
+# Write the Hysteria2 server config. Called by install-proxy --hysteria2.
+# Runs as the deploy user; the config lives under ~/proxy-stack (600).
 set -euo pipefail
 
-sudo mkdir -p "$HYSTERIA2_CONFIG_PATH"
+: "${HYSTERIA2_CONFIG_PATH:?}" "${HYSTERIA2_PORT:?}" "${HYSTERIA2_PASSWORD:?}"
+: "${CERT_FILE:?}" "${KEY_FILE:?}" "${HYSTERIA2_MASQUERADE_URL:?}"
 
-cat <<EOF2 | sudo tee "$HYSTERIA2_CONFIG_PATH/config.yaml" >/dev/null
+mkdir -p "$HYSTERIA2_CONFIG_PATH"
+
+cat > "$HYSTERIA2_CONFIG_PATH/config.yaml" <<EOF2
 listen: :$HYSTERIA2_PORT
 
 tls:
@@ -21,3 +26,4 @@ masquerade:
     url: $HYSTERIA2_MASQUERADE_URL
     rewriteHost: true
 EOF2
+chmod 600 "$HYSTERIA2_CONFIG_PATH/config.yaml"

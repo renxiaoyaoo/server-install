@@ -1,0 +1,17 @@
+# service: hysteria2
+  hysteria2:
+    # referrer: https://github.com/apernet/hysteria
+    # referrer: https://v2.hysteria.network/docs/getting-started/Server/
+    image: tobyxdd/hysteria:latest
+    container_name: hysteria2
+    network_mode: host
+    restart: unless-stopped
+    volumes:
+      - ${CERT_DIR}:${CERT_DIR}:ro
+      - ${HYSTERIA2_CONFIG_PATH}:${HYSTERIA2_CONFIG_PATH}:ro
+    command: server -c ${HYSTERIA2_CONFIG_PATH}/config.yaml
+    healthcheck:
+      test: ["CMD", "hysteria", "version"]
+      interval: 30s
+      timeout: 10s
+      retries: 3

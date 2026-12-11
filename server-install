@@ -1,0 +1,88 @@
+#!/bin/bash
+# server-install: decoupled proxy-node installer.
+# Each step installs, verifies, or removes one thing; steps do not depend
+# on each other and can run in any order, any subset.
+#
+#   server-install install docker                      # optional, advance
+#   server-install install cert [--domain D] [--source origin|acme]
+#   server-install install proxy-plain [--xray] [--hysteria2] [--trojan-go] [--gost-warp]
+#       [--reality-target <domain>]   # Xray: explicit cold Reality target (banned domains refused)
+#   server-install install egress-socks --name N --address H --port P [--user U --pass W]
+#   server-install install egress-https --name N --address H --port P [--user U --pass W]
+#   server-install install egress-warp                 # warp-cli outlet
+#   server-install install cloudflared [--token T]
+#   server-install install all                         # new step orchestration, NOT the old full install; legacy installations require the migration guide
+#   server-install remove egress --name N [--publish]
+#   server-install publish <adapter arguments...>  # explicit SERVER_INSTALL_PUBLISH_ADAPTER
+#   server-install verify [--only <a,b>] [--name <line>]
+#   server-install status
+#
+# No core deployment/publishing backend: optional adapters own publication.
+set -euo pipefail
+
+# Resolve symlinks: the installed entry point is a symlink at
+# /usr/local/bin/server-install -> ~/proxy-stack/server-install/server-install.
+# BASH_SOURCE[0] gives the symlink path, so dirname would point at
+# /usr/local/bin and STEPS would not exist. Follow the link to the real file.
+SOURCE="${BASH_SOURCE[0]}"
+while [ -L "$SOURCE" ]; do
+  DIR="$(cd "$(dirname "$SOURCE")" && pwd)"
+  SOURCE="$(readlink "$SOURCE")"
+  [[ $SOURCE != /* ]] && SOURCE="$DIR/$SOURCE"
+done
+REPO_ROOT="$(cd "$(dirname "$SOURCE")" && pwd)"
+STEPS="$REPO_ROOT/steps"
+
+usage() {
+    sed -n '2,20p' "$0"
+    exit "${1:-0}"
+}
+
+cmd="${1:-}"; shift || true
+case "$cmd" in
+    install)
+        step="${1:-}"; shift || true
+        case "$step" in
+            docker)        exec bash "$STEPS/install-docker.sh" "$@" ;;
+            cert)          exec bash "$STEPS/install-cert.sh" "$@" ;;
+            proxy-plain)   exec bash "$STEPS/install-proxy.sh" "$@" ;;
+            egress-socks)  exec bash "$STEPS/install-egress.sh" socks "$@" ;;
+            egress-https)  exec bash "$STEPS/install-egress.sh" https "$@" ;;
+            egress-warp)   exec bash "$STEPS/install-egress-warp.sh" "$@" ;;
+            cloudflared)   exec bash "$STEPS/install-cloudflared.sh" "$@" ;;
+            all)
+                [[ $# -eq 0 ]] || { echo 'install all uses SERVER_HOST, CERT_DOMAIN and the saved Reality target; use individual steps for flags.' >&2; exit 1; }
+                . "$REPO_ROOT/lib/common.sh"
+                assert_managed_layout
+                bash "$STEPS/install-docker.sh"
+                bash "$STEPS/install-cert.sh"
+                bash "$STEPS/install-egress-warp.sh"
+                bash "$STEPS/install-proxy.sh" --all
+                # cloudflared stays opt-in: only when the token is already set.
+                if [[ -n "${CLOUDFLARED_TOKEN:-$(env_get CLOUDFLARED_TOKEN)}" ]]; then
+                    bash "$STEPS/install-cloudflared.sh"
+                fi
+                ;;
+            *) usage 1 ;;
+        esac
+        ;;
+    remove)
+        what="${1:-}"; shift || true
+        case "$what" in
+            egress) exec bash "$STEPS/remove-egress.sh" egress "$@" ;;
+            *) usage 1 ;;
+        esac
+        ;;
+    publish)
+        adapter="${SERVER_INSTALL_PUBLISH_ADAPTER:-}"
+        [[ -n "$adapter" && -x "$adapter" ]] || {
+            echo 'Set SERVER_INSTALL_PUBLISH_ADAPTER to an executable adapter; see adapters/README.md.' >&2
+            exit 1
+        }
+        exec "$adapter" "$@"
+        ;;
+    verify)  exec bash "$STEPS/verify.sh" "$@" ;;
+    status)  exec bash "$STEPS/status.sh" "$@" ;;
+    -h|--help|help|"") usage 0 ;;
+    *) usage 1 ;;
+esac

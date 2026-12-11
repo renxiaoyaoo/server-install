@@ -1,0 +1,152 @@
+#!/bin/bash
+# install proxy-plain: the ordinary (datacenter) proxy. Each component is
+# independently selectable; only selected components are installed, have
+# their ports opened, and get containers.
+#
+#   server-install install proxy-plain [--xray] [--hysteria2] [--trojan-go] [--gost-warp]
+#       [--name <std-name>] [--host <public-host>] [--region <code>]
+#       [--reality-target <domain>]
+#
+# Xray (VLESS Reality) needs no certificate. Hysteria2 / Trojan-Go /
+# GOST-WARP need one: run `install cert` first. GOST-WARP also needs the
+# WARP outlet: warp-cli is installed automatically when it is missing.
+# Hysteria2 / Trojan-Go run as datacenter exit in this phase; they have no
+# residential-egress selection (see the design doc).
+#
+# REALITY fallback protection (design doc §1): --xray always writes the
+# persisted per-server fallback limits into realitySettings. The operator
+# selects the target explicitly; a banned domain is refused.
+set -euo pipefail
+
+# shellcheck source=../lib/common.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/common.sh"
+
+WANT_XRAY=false WANT_HYSTERIA2=false WANT_TROJAN=false WANT_GOST=false
+NAME="" HOST="" REGION="" REALITY_TARGET_OPT=""
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --xray) WANT_XRAY=true; shift ;;
+        --hysteria2) WANT_HYSTERIA2=true; shift ;;
+        --trojan-go) WANT_TROJAN=true; shift ;;
+        --gost-warp) WANT_GOST=true; shift ;;
+        --all) WANT_XRAY=true; WANT_HYSTERIA2=true; WANT_TROJAN=true; WANT_GOST=true; shift ;;
+        --name) NAME="$2"; shift 2 ;;
+        --host) HOST="$2"; shift 2 ;;
+        --region) REGION="$2"; shift 2 ;;
+        --reality-target) REALITY_TARGET_OPT="$2"; shift 2 ;;
+        *) die "install proxy-plain: unknown option $1" ;;
+    esac
+done
+[[ "$WANT_XRAY" == true || "$WANT_HYSTERIA2" == true || "$WANT_TROJAN" == true || "$WANT_GOST" == true ]] \
+    || die "install proxy-plain: select at least one of --xray --hysteria2 --trojan-go --gost-warp"
+
+[[ -n "$NAME" ]] || NAME="$(server_std_name)"
+[[ -n "$REGION" ]] || REGION="$(server_region)"
+[[ -n "$HOST" ]] || HOST="$(server_host)"
+[[ "$NAME" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || die "invalid node name"
+SERVER_HOST="$HOST"
+server_host >/dev/null
+
+ensure_runtime_dir
+env_set SERVER_HOST "$HOST"
+ensure_docker
+eval "$(python3 "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/envfile.py" export "$ENV_FILE")"
+
+# --- certificate (only the components that terminate TLS need it) --------
+if [[ "$WANT_HYSTERIA2" == true || "$WANT_TROJAN" == true || "$WANT_GOST" == true ]]; then
+    [[ -s "${CERT_FILE:-}" && -s "${KEY_FILE:-}" ]] \
+        || die "certificate not installed: run 'server-install install cert' first"
+fi
+
+# --- per-component keys (generate once, reuse) ---------------------------
+if [[ "$WANT_XRAY" == true ]]; then
+    if [[ -n "$REALITY_TARGET_OPT" ]]; then
+        reality_target_banned "$REALITY_TARGET_OPT" \
+            && die "reality target '$REALITY_TARGET_OPT' is a banned domain (large public CDN or hot site); pick a cold domain"
+        env_set REALITY_SERVER_NAME "$REALITY_TARGET_OPT"
+        env_set REALITY_TARGET "$REALITY_TARGET_OPT:443"
+        log_info "Reality target set explicitly: $REALITY_TARGET_OPT"
+    fi
+    ensure_reality_identity
+    bash "$REPO_ROOT/steps/install-monitoring.sh"
+    [[ -z "$(env_get XRAY_CONFIG_PATH)" ]] && env_set XRAY_CONFIG_PATH "$RUNTIME_DIR/xray"
+fi
+if [[ "$WANT_HYSTERIA2" == true ]]; then
+    [[ -z "$(env_get HYSTERIA2_CONFIG_PATH)" ]] && env_set HYSTERIA2_CONFIG_PATH "$RUNTIME_DIR/hysteria"
+    [[ -z "$(env_get HYSTERIA2_PORT)" ]] && env_set HYSTERIA2_PORT "443"
+    [[ -z "$(env_get HYSTERIA2_PASSWORD)" ]] && env_set HYSTERIA2_PASSWORD "$(gen_password)"
+    [[ -z "$(env_get HYSTERIA2_MASQUERADE_URL)" ]] && env_set HYSTERIA2_MASQUERADE_URL "https://motherfuckingwebsite.com/"
+fi
+if [[ "$WANT_TROJAN" == true ]]; then
+    [[ -z "$(env_get TROJAN_GO_CONFIG_PATH)" ]] && env_set TROJAN_GO_CONFIG_PATH "$RUNTIME_DIR/trojan-go"
+    [[ -z "$(env_get TROJAN_GO_PORT)" ]] && env_set TROJAN_GO_PORT "8443"
+    [[ -z "$(env_get TROJAN_GO_PASSWORD)" ]] && env_set TROJAN_GO_PASSWORD "$(gen_password)"
+    [[ -z "$(env_get TROJAN_GO_WS_PATH)" ]] && env_set TROJAN_GO_WS_PATH "/$(gen_hex 12)"
+    [[ -z "$(env_get TROJAN_GO_FALLBACK_PORT)" ]] && env_set TROJAN_GO_FALLBACK_PORT "8080"
+fi
+if [[ "$WANT_GOST" == true ]]; then
+    [[ -z "$(env_get GOST_WARP_USERNAME)" ]] && env_set GOST_WARP_USERNAME "proxy"
+    [[ -z "$(env_get GOST_WARP_PASSWORD)" ]] && env_set GOST_WARP_PASSWORD "$(gen_password)"
+    [[ -z "$(env_get GOST_WARP_PORT)" ]] && env_set GOST_WARP_PORT "2096"
+    [[ -z "$(env_get GOST_WARP_WS_PATH)" ]] && env_set GOST_WARP_WS_PATH "/$(gen_hex 12)"
+fi
+eval "$(python3 "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/envfile.py" export "$ENV_FILE")"
+
+# --- base infra this step needs -------------------------------------------
+if [[ "$WANT_XRAY" == true || "$WANT_HYSTERIA2" == true ]]; then
+    ensure_sysctl_port  # bind 443 without root
+fi
+if [[ "$WANT_TROJAN" == true ]]; then
+    bash "$REPO_ROOT/base/nginx-install.sh"  # loopback fallback only for Trojan-Go
+fi
+if [[ "$WANT_GOST" == true ]] && ! command -v warp-cli >/dev/null 2>&1; then
+    log_info "GOST-WARP needs the WARP outlet; installing warp-cli first..."
+    bash "$REPO_ROOT/steps/install-egress-warp.sh"
+fi
+
+# --- configs ---------------------------------------------------------------
+if [[ "$WANT_XRAY" == true ]]; then
+    xray_reassemble
+fi
+if [[ "$WANT_HYSTERIA2" == true ]]; then
+    bash "$REPO_ROOT/config/hysteria2-config.sh"
+fi
+if [[ "$WANT_TROJAN" == true ]]; then
+    bash "$REPO_ROOT/config/trojan-go-config.sh"
+fi
+
+# --- firewall: only the ports this step's components use -------------------
+[[ "$WANT_XRAY" == true ]] && ufw_allow "$(env_get VLESS_REALITY_PORT)/tcp"
+[[ "$WANT_HYSTERIA2" == true ]] && ufw_allow "$(env_get HYSTERIA2_PORT)/udp"
+[[ "$WANT_TROJAN" == true ]] && ufw_allow "$(env_get TROJAN_GO_PORT)/tcp"
+[[ "$WANT_GOST" == true ]] && ufw_allow "$(env_get GOST_WARP_PORT)/tcp"
+
+# --- containers ------------------------------------------------------------
+[[ "$WANT_XRAY" == true ]] && service_add xray
+[[ "$WANT_HYSTERIA2" == true ]] && service_add hysteria2
+[[ "$WANT_TROJAN" == true ]] && service_add trojan-go
+[[ "$WANT_GOST" == true ]] && service_add gost-warp
+selected=()
+[[ "$WANT_XRAY" == true ]] && selected+=(xray)
+[[ "$WANT_HYSTERIA2" == true ]] && selected+=(hysteria2)
+[[ "$WANT_TROJAN" == true ]] && selected+=(trojan-go)
+[[ "$WANT_GOST" == true ]] && selected+=(gost-warp)
+compose pull "${selected[@]}"
+compose up -d --force-recreate "${selected[@]}"
+
+# --- node descriptor -------------------------------------------------------
+EXIT_IP="$(curl -s --max-time 10 https://ipinfo.io/ip || true)"
+[[ -n "$EXIT_IP" ]] || log_warn "could not determine the server public IP; descriptor exit_ip left empty"
+python3 "$REPO_ROOT/lib/descriptor.py" "$ENV_FILE" "$RUNTIME_DIR/node-$NAME.json" \
+    "$NAME" "$REGION" "std" "$HOST" "$EXIT_IP"
+
+self_install
+log_info "proxy-plain installed: $NAME ($HOST). Descriptor: $RUNTIME_DIR/node-$NAME.json"
+
+# --- verify only what was just installed -----------------------------------
+VERIFY_ONLY=()
+[[ "$WANT_XRAY" == true ]] && VERIFY_ONLY+=(xray)
+[[ "$WANT_HYSTERIA2" == true ]] && VERIFY_ONLY+=(hysteria2)
+[[ "$WANT_TROJAN" == true ]] && VERIFY_ONLY+=(trojan-go)
+[[ "$WANT_GOST" == true ]] && VERIFY_ONLY+=(gost-warp)
+bash "$REPO_ROOT/steps/verify.sh" --only "$(IFS=,; echo "${VERIFY_ONLY[*]}")"
