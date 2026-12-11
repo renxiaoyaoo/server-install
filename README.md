@@ -1,72 +1,74 @@
 # server-install
 
-Ubuntu proxy-node installer. The repository contains no certificate, UUID,
-password, tunnel token, or ISP credential.
+Install independent Ubuntu proxy components with Docker. Each step keeps its
+own state in `~/proxy-stack` and reuses existing credentials. Server addresses,
+certificate domains and subscription policy belong to your private instance.
 
-## Install
+## Install selected components
 
-### 1. Prepare a certificate
-
-Use ACME, a private script, or any other certificate tool. Before running this
-installer, it must produce this layout:
-
-```text
-~/cert/example.com/
-├── example.com.pem    # PEM certificate followed by its intermediate chain
-└── example.com.key    # matching unencrypted PEM private key
-```
-
-The directory must be mode `700`; both files must be mode `600`. Replace
-`example.com` with the domain entered during installation. A wildcard
-certificate is fine, but the directory and filenames still use that domain.
-
-Example verification:
+Clone the repository and run the CLI as the deploy user with sudo available.
+Python 3, Bash, OpenSSL, curl and Git are required. Docker is installed on demand.
 
 ```bash
-DOMAIN=example.com
-CERT_DIR="$HOME/cert/$DOMAIN"
-
-test -s "$CERT_DIR/$DOMAIN.pem" && test -s "$CERT_DIR/$DOMAIN.key"
-openssl x509 -in "$CERT_DIR/$DOMAIN.pem" -noout -subject -issuer -dates
-openssl pkey -in "$CERT_DIR/$DOMAIN.key" -noout -check
-
-# These two hashes must match.
-openssl x509 -in "$CERT_DIR/$DOMAIN.pem" -pubkey -noout \
-  | openssl pkey -pubin -outform DER | sha256sum
-openssl pkey -in "$CERT_DIR/$DOMAIN.key" -pubout -outform DER | sha256sum
+./server-install install proxy-plain --xray --name jp-std \
+  --host proxy.example.com --reality-target your-tls13-target.example.net
+./server-install install cert --domain example.com
+./server-install install proxy-plain --hysteria2 --name jp-std
+./server-install install egress-socks --name jp-high \
+  --address socks.example.net --port 1080 --user example --pass example
+./server-install verify
+./server-install status
 ```
 
-The private `generate-cert.sh` used by the repository owner is one
-implementation of this contract; it is not required by the installer.
+Supply a real TLS 1.3 target suitable for your server; the example target is a
+placeholder. Its hostname, the public server host, and generated identity are
+saved locally. On a fresh egress-only server, pass `--host` and
+`--reality-target` to the egress command too. Keep real credentials out of shell
+history and shared logs.
 
-### 2. Run the installer
+| Command | Behavior |
+|---|---|
+| `install docker` | Optional advance installation. |
+| `install cert --domain DOMAIN` | Validates an existing PEM certificate and matching key at `$HOME/cert/DOMAIN/DOMAIN.pem` and `.key`; does not issue certificates. |
+| `install proxy-plain` | Select `--xray`, `--hysteria2`, `--trojan-go`, `--gost-warp` or `--all`. Xray needs no certificate; TLS components do. |
+| `install egress-socks` / `install egress-https` | One named upstream, its own VLESS identity and routing fragments. An egress-only install supplies Xray itself. HTTPS defaults to TLS. |
+| `install egress-warp` | Optional host WARP SOCKS service. Existing registration is retained. |
+| `install cloudflared` | Optional tunnel; token supplied privately. |
+| `remove egress --name NAME` | Removes only that line; subscription removal is separate. |
+| `verify [--only COMPONENTS] [--name NAME]` | Checks installed services and each installed egress; selected missing services fail. Upstream probes are not end-to-end client acceptance. |
+| `publish ARGS...` | Runs the executable explicitly selected by `SERVER_INSTALL_PUBLISH_ADAPTER`. See [adapters](adapters/README.md). |
+| `status` | Reads installed state without changing it. |
+
+Xray includes persisted per-server fallback limits and host traffic accounting
+with vnStat. These are per-connection fallback limits, not a host-wide bandwidth
+cap. Target suitability and real client handshakes still require verification.
+Hysteria2 and Trojan-Go use ordinary datacenter egress; named SOCKS/HTTPS exits
+are selected by dedicated VLESS identities.
+
+Names are stable instance identifiers such as `jp-high`, `jp-low-socks-1` and
+`jp-std`. Use distinct names for different servers in one subscription. Changing
+an upstream provider does not require changing its name. Descriptors contain
+credentials, use mode 600, and must stay private.
+
+`PROXY_STACK_DIR` overrides the runtime directory. Managed configurations live
+under its `xray/`, `hysteria/` and `trojan-go/` subdirectories. Custom listener
+ports in `.env` are reflected in firewall rules and descriptors. Optional
+`HYSTERIA2_HOST`, `TROJAN_GO_HOST` and `GOST_WARP_HOST` override each protocol
+endpoint in descriptors, for deployments with distinct direct and CDN names.
+
+`install all` and `bootstrap.sh` run the **new** orchestration. Set `SERVER_HOST`,
+`CERT_DOMAIN` and `REALITY_TARGET_HOST` first. They are not legacy rollback
+commands. Existing legacy stacks are rejected before modification: use the
+[parallel migration procedure](docs/migration.md).
+
+## Development
 
 ```bash
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/renxiaoyaoo/server-install/dev/bootstrap.sh)"
+for f in server-install bootstrap.sh lib/*.sh steps/*.sh base/*.sh config/*.sh; do bash -n "$f" || exit; done
+python3 -m unittest discover -s tests -v
+python3 -m py_compile lib/*.py adapters/*.py
 ```
 
-The temporary Git checkout is deleted after installation. Runtime files are:
-
-```text
-~/proxy-stack/compose.yml
-~/proxy-stack/cloudflared-compose.yml
-~/proxy-stack/.env
-/etc/xray/config.json
-/etc/hysteria/config.yaml
-/etc/trojan-go/config.json
-```
-
-The first install generates `.env` with random credentials. Re-running the
-command reuses it.
-
-### 3. Optional settings
-
-Edit `~/proxy-stack/.env` to enable Cloudflare Tunnel or a dedicated SOCKS
-egress. For the latter, set `ISP_EGRESS_ENABLED=true` and fill the four
-`ISP_SOCKS_*` fields. Re-run the installer after editing.
-
-Verify at any time with:
-
-```bash
-~/proxy-stack/verify.sh
-```
+CI also validates generated Compose and tests the assembled configuration with
+the pinned Xray binary. Verify actual client traffic on a disposable server
+before promoting a change to an existing deployment.
