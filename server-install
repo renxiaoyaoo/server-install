@@ -13,6 +13,7 @@
 #   server-install install cloudflared [--token T]
 #   server-install install all                         # new step orchestration, NOT the old full install; legacy installations require the migration guide
 #   server-install remove egress --name N [--publish]
+#   server-install remove proxy-plain [--xray] [--hysteria2] [--trojan-go] [--gost-warp] [--all]
 #   server-install publish <adapter arguments...>  # explicit SERVER_INSTALL_PUBLISH_ADAPTER
 #   server-install verify [--only <a,b>] [--name <line>]
 #   server-install status
@@ -70,6 +71,7 @@ case "$cmd" in
         what="${1:-}"; shift || true
         case "$what" in
             egress) exec bash "$STEPS/remove-egress.sh" egress "$@" ;;
+            proxy-plain) exec bash "$STEPS/remove-proxy.sh" "$@" ;;
             *) usage 1 ;;
         esac
         ;;

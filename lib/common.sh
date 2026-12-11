@@ -179,6 +179,11 @@ ufw_allow() {  # ufw_allow 443/tcp
     ufw_ensure_base
     sudo ufw allow "$1"
 }
+ufw_delete() {  # ufw_delete 443/tcp; no-op when ufw is absent or inactive
+    if command -v ufw >/dev/null 2>&1 && sudo ufw status 2>/dev/null | grep -q "Status: active"; then
+        sudo ufw delete allow "$1" >/dev/null 2>&1 || true
+    fi
+}
 
 # --- sysctl ---------------------------------------------------------------
 # Allow binding to 443 without root (needed by host-network containers).
@@ -220,7 +225,10 @@ compose_regen() {
     services="$(env_get PROXY_SERVICES)"
     python3 "$REPO_ROOT/lib/compose-gen.py" "$REPO_ROOT/compose" \
         "$RUNTIME_DIR/compose.yml" $services
-    compose config >/dev/null
+    # An empty service set (last component removed) has nothing to validate.
+    if [[ -n "$services" ]]; then
+        compose config >/dev/null
+    fi
 }
 
 # Record a service as installed (union, no duplicates) and regen compose.
