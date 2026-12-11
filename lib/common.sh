@@ -197,7 +197,7 @@ xray_reassemble() {
     sudo chown 0:65532 "$XRAY_DIR/config.json.candidate"
     sudo chmod 640 "$XRAY_DIR/config.json.candidate"
     docker run --rm -v "$XRAY_DIR:$XRAY_DIR:ro" ghcr.io/xtls/xray-core:26.3.27 \
-        run -test -config "$XRAY_DIR/config.json.candidate" >/dev/null
+        run -test -config "$XRAY_DIR/config.json.candidate" -format json >/dev/null
     mv -f "$XRAY_DIR/config.json.candidate" "$XRAY_DIR/config.json"
     # Keep the deploy user able to replace config while the image can read it.
     sudo chown 0:65532 "$XRAY_DIR/config.json"
