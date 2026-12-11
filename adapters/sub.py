@@ -226,14 +226,19 @@ def ensure_constant_patch(constant_path):
 
 
 def set_secrets(sub_repo, secrets):
+    # The sub Worker resolves each env reference KEY from the Cloudflare
+    # secret KEY_SECRET (see withSecretBindings in the sub repo), so
+    # publish under the _SECRET name; the generated nodes keep the bare
+    # KEY as their env reference.
     missing = []
     for name, value in sorted(secrets.items()):
+        secret_name = f"{name}_SECRET"
         result = run(
-            ["wrangler", "secret", "put", name],
+            ["wrangler", "secret", "put", secret_name],
             cwd=sub_repo, input_text=value, check=False)
         if result.returncode != 0:
-            missing.append(name)
-            print(f"wrangler secret put {name} failed (exit {result.returncode})", file=sys.stderr)
+            missing.append(secret_name)
+            print(f"wrangler secret put {secret_name} failed (exit {result.returncode})", file=sys.stderr)
     if missing:
         print("Set the failed secrets by hand, then re-run publish:",
               file=sys.stderr)
@@ -339,7 +344,7 @@ def main(argv):
         print("wrangler is not installed; set these secrets by hand, then re-run:",
               file=sys.stderr)
         for secret in sorted(all_secrets):
-            print(f"  wrangler secret put {secret}   # value from the descriptor",
+            print(f"  wrangler secret put {secret}_SECRET   # value from the descriptor",
                   file=sys.stderr)
         raise SystemExit("wrangler missing; publish stopped before push")
     gen_path = os.path.join(sub_repo, GENERATED_FILE)
