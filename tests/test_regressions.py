@@ -162,6 +162,43 @@ class Regressions(unittest.TestCase):
         self.assertIn('up -d --force-recreate xray', actions)
         self.assertNotIn('pull hysteria2', actions)
 
+    def test_remove_proxy_plain_lifecycle_with_fake_host_tools(self):
+        values = self.identity()
+        values.update(SERVER_HOST='proxy.example.com', XRAY_CONFIG_PATH=str(self.runtime / 'xray'))
+        self.write_env(values)
+        bin_dir = Path(self.tmp.name) / 'fake-bin'; bin_dir.mkdir()
+        log = Path(self.tmp.name) / 'host-actions.log'
+        scripts = {
+            'sudo': 'case "$1" in cat) shift; exec /bin/cat "$@";; chmod) shift; exec /bin/chmod "$@";; esac\nexit 0',
+            'docker': 'echo "docker $*" >> "$ACTION_LOG"\ncase "$1" in inspect) case "$3" in *Health*) echo healthy;; *) echo running;; esac;; ps) echo xray;; esac\nexit 0',
+            'curl': 'echo 192.0.2.1', 'vnstat': 'exit 0', 'systemctl': 'exit 0',
+            'ufw': 'exit 0', 'ss': 'echo "LISTEN 0 0 0.0.0.0:1443 *:*"',
+        }
+        for name, script in scripts.items():
+            file = bin_dir / name; file.write_text('#!/bin/sh\n' + script + '\n'); file.chmod(0o755)
+        env = {**self.env, 'PATH': str(bin_dir) + ':' + os.environ['PATH'],
+               'TRAFFIC_INTERFACE': 'lo', 'ACTION_LOG': str(log)}
+        def command(*args, expect=0):
+            result = subprocess.run(['bash', str(ROOT / 'server-install'), *args],
+                                    env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, expect, result.stdout + result.stderr)
+            return result
+        command('install', 'proxy-plain', '--xray', '--name', 'jp-std')
+        self.assertTrue((self.runtime / 'node-jp-std.json').exists())
+        command('install', 'egress-socks', '--name', 'jp-high', '--address', '127.0.0.1', '--port', '1080')
+        refused = command('remove', 'proxy-plain', '--xray', '--name', 'jp-std', expect=1)
+        self.assertIn('egress lines still installed', refused.stderr)
+        command('remove', 'egress', '--name', 'jp-high')
+        command('remove', 'proxy-plain', '--xray', '--name', 'jp-std')
+        self.assertFalse((self.runtime / 'node-jp-std.json').exists())
+        self.assertFalse((self.runtime / 'xray').exists())
+        after = descriptor.read_env(self.runtime / '.env')
+        for key in ['VLESS_UUID', 'REALITY_PRIVATE_KEY', 'REALITY_PUBLIC_KEY',
+                    'REALITY_SHORT_ID', 'XRAY_CONFIG_PATH']:
+            self.assertNotIn(key, after)
+        self.assertEqual(after.get('PROXY_SERVICES', ''), '')
+        self.assertIn('rm -sf xray', log.read_text())
+
     def test_default_verify_enumerates_lines(self):
         self.write_env({'PROXY_SERVICES': '', 'EGRESS_JP_HIGH_PROTOCOL': 'socks',
                         'EGRESS_JP_HIGH_ADDRESS': '127.0.0.1', 'EGRESS_JP_HIGH_PORT': '1080',
