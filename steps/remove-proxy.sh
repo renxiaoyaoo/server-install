@@ -98,7 +98,12 @@ if [[ "$WANT_GOST" == true ]]; then
 fi
 
 if [[ -z "$(env_get PROXY_SERVICES)" ]]; then
-    rm -f "$RUNTIME_DIR/node-$NAME.json"
+    rm -f "$RUNTIME_DIR/node-$NAME.json" "$RUNTIME_DIR/compose.yml"
+    # ensure_runtime_dir recreates empty xray fragment dirs during removal;
+    # with no services and no egress lines they are pure residue.
+    if [[ "$WANT_XRAY" == true ]]; then
+        rm -rf "$XRAY_DIR"
+    fi
     log_info "no proxy components remain; std descriptor removed: node-$NAME.json"
 fi
 log_info "proxy-plain removal complete (server side only; publish to withdraw sub nodes)"

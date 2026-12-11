@@ -170,9 +170,9 @@ class Regressions(unittest.TestCase):
         log = Path(self.tmp.name) / 'host-actions.log'
         scripts = {
             'sudo': 'case "$1" in cat) shift; exec /bin/cat "$@";; chmod) shift; exec /bin/chmod "$@";; esac\nexit 0',
-            'docker': 'echo "docker $*" >> "$ACTION_LOG"\ncase "$1" in inspect) case "$3" in *Health*) echo healthy;; *) echo running;; esac;; ps) echo xray;; esac\nexit 0',
+            'docker': 'echo "docker $*" >> "$ACTION_LOG"\ncase "$*" in *x25519*) echo "PrivateKey: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"; echo "Password (PublicKey): BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"; exit 0;; esac\ncase "$1" in inspect) case "$3" in *Health*) echo healthy;; *) echo running;; esac;; ps) echo xray;; esac\nexit 0',
             'curl': 'echo 192.0.2.1', 'vnstat': 'exit 0', 'systemctl': 'exit 0',
-            'ufw': 'exit 0', 'ss': 'echo "LISTEN 0 0 0.0.0.0:1443 *:*"',
+            'ufw': 'exit 0', 'ss': 'echo "LISTEN 0 0 0.0.0.0:1443 *:*"; echo "LISTEN 0 0 0.0.0.0:443 *:*"',
         }
         for name, script in scripts.items():
             file = bin_dir / name; file.write_text('#!/bin/sh\n' + script + '\n'); file.chmod(0o755)
@@ -198,6 +198,12 @@ class Regressions(unittest.TestCase):
             self.assertNotIn(key, after)
         self.assertEqual(after.get('PROXY_SERVICES', ''), '')
         self.assertIn('rm -sf xray', log.read_text())
+        self.assertFalse((self.runtime / 'compose.yml').exists())
+        # Reinstall after full removal must not trip the legacy guard.
+        # Identity keys were deleted, so a fresh Reality target is required.
+        command('install', 'proxy-plain', '--xray', '--name', 'jp-std',
+                '--reality-target', 'example.org')
+        self.assertTrue((self.runtime / 'node-jp-std.json').exists())
 
     def test_default_verify_enumerates_lines(self):
         self.write_env({'PROXY_SERVICES': '', 'EGRESS_JP_HIGH_PROTOCOL': 'socks',

@@ -23,7 +23,11 @@ die()       { log_error "$*"; exit 1; }
 # keys via env_set; existing values are reused, never regenerated.
 assert_managed_layout() {
     local key expected value
-    if [[ -f "$RUNTIME_DIR/compose.yml" && -z "$(env_get PROXY_SERVICES)" ]] ||
+    # Legacy stacks have a compose file with real services but no managed
+    # service record. A managed stack emptied by removal leaves at most an
+    # empty "services:" file, which must not block reinstall.
+    if [[ -f "$RUNTIME_DIR/compose.yml" && -z "$(env_get PROXY_SERVICES)" &&
+          -n "$(grep -E '^  [a-z0-9_-]+:' "$RUNTIME_DIR/compose.yml" 2>/dev/null)" ]] ||
        [[ "$(env_get ISP_EGRESS_ENABLED)" == true ]]; then
         die "legacy stack detected; leave it running and follow docs/migration.md on a new server"
     fi
