@@ -9,6 +9,7 @@
     volumes:
       - ${CERT_DIR}:${CERT_DIR}:ro
       - ${TROJAN_GO_CONFIG_PATH}:${TROJAN_GO_CONFIG_PATH}:ro
+    command: ["/usr/bin/trojan-go", "-config", "${TROJAN_GO_CONFIG_PATH}/config.json"]
     healthcheck:
       test: ["CMD", "/usr/bin/trojan-go", "-version"]
       interval: 30s
