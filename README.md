@@ -61,6 +61,14 @@ endpoint in descriptors, for deployments with distinct direct and CDN names.
 commands. Existing legacy stacks are rejected before modification: use the
 [parallel migration procedure](docs/migration.md).
 
+## New server baseline
+
+Fresh cloud servers follow [docs/new-server-sop.md](docs/new-server-sop.md):
+run `base/new-server-baseline.sh <hostname>` as `ubuntu` for the host
+baseline (BBR+fq, vnstat, journal/Docker log caps, key-only sshd, UFW),
+then install components with the CLI above. Fleet lists, domains, public
+keys and credentials belong to the private instance, not this repo.
+
 ## Development
 
 ```bash
