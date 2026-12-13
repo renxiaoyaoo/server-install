@@ -102,6 +102,8 @@ print("OK: Reality fallback limits set, target not banned")
 PY
     iface="$(env_get TRAFFIC_INTERFACE)"
     [[ -n "$iface" && -s "$RUNTIME_DIR/traffic-baseline.json" ]] || die "traffic monitoring baseline missing"
+    [[ "$(sysctl -n net.ipv4.tcp_congestion_control)" == bbr ]] || die "tcp_congestion_control is not bbr"
+    [[ "$(sysctl -n net.core.default_qdisc)" == fq ]] || die "default_qdisc is not fq"
     systemctl is-active --quiet vnstat || die "vnstat is not active"
     vnstat -i "$iface" -d >/dev/null
     vnstat -i "$iface" -m >/dev/null

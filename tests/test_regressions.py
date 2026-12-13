@@ -137,6 +137,7 @@ class Regressions(unittest.TestCase):
             'sudo': 'case "$1" in cat) shift; exec /bin/cat "$@";; chmod) shift; exec /bin/chmod "$@";; esac\nexit 0',
             'docker': 'echo "docker $*" >> "$ACTION_LOG"\ncase "$1" in inspect) case "$3" in *Health*) echo healthy;; *) echo running;; esac;; ps) echo xray;; esac\nexit 0',
             'curl': 'echo 192.0.2.1', 'vnstat': 'exit 0', 'systemctl': 'exit 0',
+            'sysctl': 'case "$*" in *tcp_congestion_control*) echo bbr;; *default_qdisc*) echo fq;; esac',
             'ufw': 'exit 0', 'ss': 'echo "LISTEN 0 0 0.0.0.0:1443 *:*"',
         }
         for name, script in scripts.items():
@@ -172,6 +173,7 @@ class Regressions(unittest.TestCase):
             'sudo': 'case "$1" in cat) shift; exec /bin/cat "$@";; chmod) shift; exec /bin/chmod "$@";; esac\nexit 0',
             'docker': 'echo "docker $*" >> "$ACTION_LOG"\ncase "$*" in *x25519*) echo "PrivateKey: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"; echo "Password (PublicKey): BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"; exit 0;; esac\ncase "$1" in inspect) case "$3" in *Health*) echo healthy;; *) echo running;; esac;; ps) echo xray;; esac\nexit 0',
             'curl': 'echo 192.0.2.1', 'vnstat': 'exit 0', 'systemctl': 'exit 0',
+            'sysctl': 'case "$*" in *tcp_congestion_control*) echo bbr;; *default_qdisc*) echo fq;; esac',
             'ufw': 'exit 0', 'ss': 'echo "LISTEN 0 0 0.0.0.0:1443 *:*"; echo "LISTEN 0 0 0.0.0.0:443 *:*"',
         }
         for name, script in scripts.items():
