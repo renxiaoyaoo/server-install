@@ -6,7 +6,7 @@ certificate domains and subscription policy belong to your private instance.
 
 ## Install selected components
 
-Clone the repository and run the CLI as the deploy user with sudo available.
+Clone the `dev` branch (the maintained line; `master` is a legacy reference) and run the CLI as the deploy user with sudo available.
 Python 3, Bash, OpenSSL, curl and Git are required. Docker is installed on demand.
 
 ```bash
@@ -80,3 +80,7 @@ python3 -m py_compile lib/*.py adapters/*.py
 CI also validates generated Compose and tests the assembled configuration with
 the pinned Xray binary. Verify actual client traffic on a disposable server
 before promoting a change to an existing deployment.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
