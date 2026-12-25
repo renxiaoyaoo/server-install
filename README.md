@@ -30,7 +30,7 @@ history and shared logs.
 |---|---|
 | `install docker` | Optional advance installation. |
 | `install cert --domain DOMAIN` | Validates an existing PEM certificate and matching key at `$HOME/cert/DOMAIN/DOMAIN.pem` and `.key`; does not issue certificates. |
-| `install proxy-plain` | Select `--xray`, `--hysteria2`, `--trojan-go`, `--gost-warp` or `--all`. Xray needs no certificate; TLS components do. |
+| `install proxy-plain` | Select `--xray`, `--hysteria2`, `--trojan-go`, `--gost-warp` or `--all` (all four, including the WARP outlet). Xray needs no certificate; TLS components do. |
 | `install egress-socks` / `install egress-https` | One named upstream, its own VLESS identity and routing fragments. An egress-only install supplies Xray itself. HTTPS defaults to TLS. |
 | `install egress-warp` | Optional host WARP SOCKS service. Existing registration is retained. |
 | `install cloudflared` | Optional tunnel; token supplied privately. |

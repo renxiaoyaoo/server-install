@@ -18,7 +18,7 @@ else
     echo "cert:    not installed"
 fi
 if command -v warp-cli >/dev/null 2>&1; then
-    echo "warp:    installed ($(timeout 10 warp-cli status 2>/dev/null | grep -o 'Connected\|Disconnected\|Connecting' | head -1 || echo unknown))"
+    echo "warp:    installed ($(timeout 10 warp-cli --accept-tos status 2>/dev/null | grep -o 'Connected\|Disconnected\|Connecting' | head -1 || echo unknown))"
 else
     echo "warp:    not installed"
 fi

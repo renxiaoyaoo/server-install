@@ -125,7 +125,7 @@ if want gost-warp && [[ "$INSTALLED" == *" gost-warp "* ]]; then
 fi
 if want warp; then
     if command -v warp-cli >/dev/null 2>&1; then
-        timeout 15 warp-cli status | grep -q 'Connected' \
+        timeout 15 warp-cli --accept-tos status | grep -q 'Connected' \
             || die "warp-cli is installed but not Connected"
         log_info "OK: warp-cli Connected"
     else
