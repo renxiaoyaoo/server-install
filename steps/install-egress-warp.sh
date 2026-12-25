@@ -26,17 +26,21 @@ if ! command -v warp-cli >/dev/null 2>&1; then
     sudo apt-get update && sudo apt-get install cloudflare-warp -y
 fi
 
-if ! warp-cli registration show >/dev/null 2>&1; then
+# Every warp-cli call carries --accept-tos: on a fresh host the first
+# invocation otherwise stops at the interactive Terms-of-Service prompt,
+# and under `set -e` that aborts the whole install (including unrelated
+# components selected in the same run) before any container starts.
+if ! warp-cli --accept-tos registration show >/dev/null 2>&1; then
     warp-cli --accept-tos registration new
 fi
-warp-cli mode proxy
-warp-cli proxy port 40000
-warp-cli connect
+warp-cli --accept-tos mode proxy
+warp-cli --accept-tos proxy port 40000
+warp-cli --accept-tos connect
 sleep 3
 
 # Installed means Connected: a warp outlet that is not connected is a
 # failed install, not a partial success.
-timeout 15 warp-cli status | grep -q 'Connected' \
+timeout 15 warp-cli --accept-tos status | grep -q 'Connected' \
     || die "warp-cli is installed but not Connected; check 'warp-cli status'"
 
 ensure_runtime_dir
